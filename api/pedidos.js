@@ -203,6 +203,17 @@ function save(pool) {
 }
 
 // Acepta 1234.5, "1.234,50", "$ 1234,5". Devuelve null si está vacío o no es número.
+function parseStock(v) {   // stock de la planilla: acepta negativos (-5, (5), 5-) y decimales con coma; null si no es un número
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.trunc(v) : null;
+  let t = String(v ?? '').replace(/[$\s]/g, ''), neg = false;
+  if (!t) return null;
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+  if (/-$/.test(t)) { neg = !neg; t = t.slice(0, -1); } else if (/^-/.test(t)) { neg = !neg; t = t.slice(1); }
+  if (!/^\d[\d.,]*$/.test(t)) return null;
+  t = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;   // 1.250 son mil doscientos cincuenta (punto de miles)
+  const n = Number(t);
+  return Number.isFinite(n) ? (neg ? 0 - Math.trunc(n) : Math.trunc(n)) : null;
+}
 function parseNum(v) {
   if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : null;
   let t = String(v ?? '').replace(/[$\s]/g, '');
@@ -250,7 +261,7 @@ function cleanProducto(b, prev = {}) {
     promoCant: Math.max(1, Math.floor(num(b.promoCant, prev.promoCant ?? 1))),
     promoPct: Math.min(100, num(b.promoPct, prev.promoPct ?? 0)),
     usaStock: b.usaStock === undefined ? !!prev.usaStock : !!b.usaStock,   // stock opcional por producto: se descuenta con cada pedido
-    ...(b.stock !== undefined && b.stock !== '' && b.stock !== null ? { stock: Math.floor(num(b.stock, prev.stock ?? 0)) } : prev.stock !== undefined ? { stock: prev.stock } : {}),   // el stock se lleva siempre en segundo plano (la lista lo trae y cada venta lo descuenta); solo se muestra y se controla si usaStock está activo
+    ...(b.stock !== undefined && b.stock !== '' && b.stock !== null ? { stock: parseStock(b.stock) ?? (prev.stock ?? 0) } : prev.stock !== undefined ? { stock: prev.stock } : {}),   // el stock se lleva siempre en segundo plano (la lista lo trae y cada venta lo descuenta); solo se muestra y se controla si usaStock está activo
   };
 }
 
@@ -516,14 +527,14 @@ function importar(b) {
     let p = state.productos.find(x => x.codigo.toLowerCase() === codigo.toLowerCase());
     const mult = f.multiplo === undefined || f.multiplo === '' ? null : parseNum(f.multiplo);
     if (f.multiplo !== undefined && f.multiplo !== '' && !(mult >= 1)) return r.errores.push(`Fila ${fila} (${codigo}): unidad de venta inválida`);
-    const stk = f.stock === undefined || f.stock === '' ? null : parseNum(f.stock);
-    if (f.stock !== undefined && f.stock !== '' && (stk === null || stk < 0)) return r.errores.push(`Fila ${fila} (${codigo}): stock inválido`);
+    const stk = f.stock === undefined || f.stock === '' ? null : parseStock(f.stock);   // el stock puede venir en negativo y se carga igual
+    if (f.stock !== undefined && f.stock !== '' && stk === null) return r.errores.push(`Fila ${fila} (${codigo}): stock inválido`);
     const sinPrecio = precio === 0;   // precio 0 = sin precio: queda desactivado
     vistos.add(codigo.toLowerCase());
     if (!p) {
       const nombre = String(f.nombre ?? '').trim();
       if (!nombre || precio === null) return r.errores.push(`Fila ${fila} (${codigo}): producto nuevo necesita nombre y precio`);
-      const nuevoProd = { id: state.seq.p++, codigo, nombre, precio, altaEn: estampa, ...(String(f.proveedor ?? '').trim() ? { proveedor: String(f.proveedor).trim().slice(0, 80) } : {}), multiplo: mult ? Math.floor(mult) : 1, multiploSet: !!mult, ...(stk !== null ? { stock: Math.floor(stk) } : {}), activo: sinPrecio ? false : f.activo === undefined || f.activo === '' ? true : truthy(f.activo), promo: false, precioPromo: 0 };
+      const nuevoProd = { id: state.seq.p++, codigo, nombre, precio, altaEn: estampa, ...(String(f.proveedor ?? '').trim() ? { proveedor: String(f.proveedor).trim().slice(0, 80) } : {}), multiplo: mult ? Math.floor(mult) : 1, multiploSet: !!mult, ...(stk !== null ? { stock: stk } : {}), activo: sinPrecio ? false : f.activo === undefined || f.activo === '' ? true : truthy(f.activo), promo: false, precioPromo: 0 };
       state.productos.push(nuevoProd); restaurarProducto(nuevoProd);
       r.nuevos.push({ codigo, nombre, precio });
       return r.creados++;
@@ -534,7 +545,7 @@ function importar(b) {
     if (precio !== null && !(p.precio > 0) && precio > 0) p.altaEn = estampa;   // estaba en $0 y vuelve a tener precio: cuenta como alta
     if (precio !== null) p.precio = precio;   // precio 0: queda en 0 (y desactivado)
     if (mult && !p.multiploSet) { p.multiplo = Math.floor(mult); p.multiploSet = true; }   // la unidad de venta solo se carga si todavía no estaba definida
-    if (stk !== null) p.stock = Math.floor(stk);   // la planilla trae stock: reemplaza el número guardado (no activa el control de stock del producto)
+    if (stk !== null) p.stock = stk;   // la planilla trae stock: reemplaza el número guardado (no activa el control de stock del producto)
     if (sinPrecio) p.activo = false;
     else if (f.activo !== undefined && f.activo !== '') p.activo = truthy(f.activo);
     else if (precio !== null) p.activo = true;   // lista nueva: precio 0 queda desactivado y con precio queda activo
