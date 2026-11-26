@@ -43,8 +43,9 @@ label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
 .row .nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .skl .pvn,.skl .pvc{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .skb{width:auto;min-height:24px;height:24px;padding:0 8px;margin-top:3px;font-size:11px;font-weight:600;border-radius:6px}
+.skg.skq{grid-template-columns:49px 1fr 98px!important}.skc{display:flex;gap:4px;align-items:center}.skcb{width:26px;min-height:30px;height:30px;padding:0;flex:none;font-size:14px;line-height:1;border-radius:6px}.skg .skc .skin{flex:1 1 0;min-width:0;width:auto}
 .skg{grid-template-columns:49px 1fr 66px!important;gap:5px}.skg .pvc{font-size:11px;letter-spacing:-.2px}.skg .skin{width:66px;min-width:0;padding:2px}
-@media (min-width:900px){.skg{grid-template-columns:84px 1fr 90px!important;gap:16px}.skg .pvc{font-size:13px}}
+@media (min-width:900px){.skg.skq{grid-template-columns:84px 1fr 124px!important}.skg{grid-template-columns:84px 1fr 90px!important;gap:16px}.skg .pvc{font-size:13px}}
 .sgf{display:grid;grid-template-columns:1fr 72px 150px;gap:10px;align-items:center;padding:6px 8px;margin:0 -10px;overflow:hidden;border-top:1px solid var(--bd);font-size:14px;line-height:1.2;cursor:pointer}.sgf:first-child{border-top:0}.sgn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.sgd{color:var(--mut);white-space:nowrap}.sgm{text-align:right;white-space:nowrap}@media (max-width:600px){.sgf{font-size:13px;gap:6px;grid-template-columns:1fr 58px 134px}}
 .vc0{color:#2563eb}.vc1{color:#c2410c}.vc2{color:#7e22ce}.vc3{color:#0f766e}.vc4{color:#be185d}.vc5{color:#a16207}.vc6{color:#4d7c0f}.vc7{color:#0e7490}
 @media (prefers-color-scheme:dark){.vc0{color:#7aa7ff}.vc1{color:#fb923c}.vc2{color:#c4a1ff}.vc3{color:#4fd1c0}.vc4{color:#f472b6}.vc5{color:#e0b341}.vc6{color:#a3d65c}.vc7{color:#5fc9e0}}
@@ -870,19 +871,25 @@ function asignarControl() {   // el administrador asigna un control: a quién y 
   const sel = new Set(); let ult = {};   // ult: último control de cada producto
   const el = dlgProv(`<p style="font-size:18px;margin:0 0 8px;flex:none"><b>Asignar control</b></p><label style="flex:none">¿Quién controla?</label><select id="asU" style="width:100%;flex:none">${us.map(u => `<option value="${u.id}">${esc(u.nombre)}</option>`).join('')}</select>
     <label style="flex:none">Productos a controlar</label><select id="asProv" style="width:100%;flex:none"><option value="">Todos los artículos</option>${PROV_PDF.map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('')}</select>
+    <select id="asAnt" style="width:100%;margin-top:8px;flex:none"><option value="">Último control: todos</option><option value="nunca">Solo los sin controlar</option>${[7, 15, 30, 60, 90].map(d => `<option value="${d}">Sin controlar o controlados hace más de ${d} días</option>`).join('')}</select>
     <input id="asQ" type="search" placeholder="Buscar producto" style="width:100%;margin-top:8px;flex:none"><div style="display:flex;gap:8px;align-items:center;margin:8px 0;flex:none"><button class="btn sec" id="asTodos" style="flex:1 1 0;min-height:38px;font-size:14px"></button><button class="btn sec" id="asNada" style="flex:none;min-height:38px;font-size:14px;width:auto;padding:0 12px">Quitar</button></div><div id="asN" class="mut" style="flex:none;margin:0 0 4px"></div>
     <div class="card" id="asL" style="padding:2px 12px;margin:0;flex:1 1 auto;min-height:120px;overflow:auto"></div>
     <label style="flex:none">Nota para quien controla (opcional)</label><input id="asNota" maxlength="200" autocomplete="off" style="width:100%;flex:none" placeholder="Ej: controlar antes del viernes">
     <div style="display:flex;gap:10px;margin-top:12px;flex:none"><button class="btn" data-r="1" style="flex:2">Asignar control</button><button class="btn sec" data-r="0" style="flex:1">Cancelar</button></div>`, true);
-  const vis = () => { const t = norm($('#asQ').value).split(/\s+/).filter(Boolean), pv = $('#asProv').value; return productos.filter(p => !p.borrado && (pv === '' || esDeProv(p, PROV_PDF[+pv][1])) && t.every(w => norm(p.codigo + ' ' + p.nombre).includes(w))); };
+  const dias = p => ult[p.id] ? Math.floor((Date.now() - Date.parse(ult[p.id][0])) / 864e5) : null;   // días desde el último control (null = nunca se controló)
+  const vis = () => {
+    const t = norm($('#asQ').value).split(/\s+/).filter(Boolean), pv = $('#asProv').value, an = $('#asAnt').value;
+    const l = productos.filter(p => !p.borrado && (pv === '' || esDeProv(p, PROV_PDF[+pv][1])) && t.every(w => norm(p.codigo + ' ' + p.nombre).includes(w)) && (an === '' || (an === 'nunca' ? dias(p) === null : dias(p) === null || dias(p) > +an)));
+    return an === '' ? l : l.sort((a, b) => (dias(b) === null) - (dias(a) === null) || (dias(b) ?? 0) - (dias(a) ?? 0) || a.nombre.localeCompare(b.nombre, 'es'));   // con el filtro: primero los sin controlar y después los más viejos
+  };
   const pintar = () => {
     const l = vis();   // se listan todos los productos (no una parte)
-    $('#asL').innerHTML = l.length ? l.map(p => `<label style="display:flex;gap:10px;align-items:center;margin:0;padding:8px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" data-asp="${p.id}" ${sel.has(p.id) ? 'checked' : ''} style="width:22px;min-height:22px;height:22px;margin:0;flex:none"><span style="flex:1 1 0;min-width:0"><b>${esc(p.nombre)}</b><br><span class="mut" style="font-size:12px">${esc(p.codigo)} · ${ult[p.id] ? 'último control: ' + esc(fechaCorta(ult[p.id][0].slice(0, 10))) : 'sin control'}</span></span></label>`).join('') : vacio('Sin resultados');
+    $('#asL').innerHTML = l.length ? l.map(p => `<label style="display:flex;gap:10px;align-items:center;margin:0;padding:8px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" data-asp="${p.id}" ${sel.has(p.id) ? 'checked' : ''} style="width:22px;min-height:22px;height:22px;margin:0;flex:none"><span style="flex:1 1 0;min-width:0"><b>${esc(p.nombre)}</b><br><span class="mut" style="font-size:12px">${esc(p.codigo)} · ${ult[p.id] ? 'último control: ' + esc(fechaCorta(ult[p.id][0].slice(0, 10))) + ' (' + (dias(p) === 0 ? 'hoy' : 'hace ' + dias(p) + (dias(p) === 1 ? ' día' : ' días')) + ')' : 'sin control'}</span></span></label>`).join('') : vacio('Sin resultados');
     $('#asTodos').textContent = `Marcar los ${l.length} que se ven`; $('#asN').textContent = `${sel.size} ${sel.size === 1 ? 'producto elegido' : 'productos elegidos'}`;
   };
   el.addEventListener('input', e => { if (e.target.id === 'asQ') pintar(); });
   api('GET', 'p/stockinfo').then(r => { ult = r.ultimos || {}; pintar(); }).catch(() => {});
-  el.addEventListener('change', e => { if (e.target.id === 'asProv') return pintar(); const i = e.target.closest('[data-asp]'); if (i) { i.checked ? sel.add(+i.dataset.asp) : sel.delete(+i.dataset.asp); $('#asN').textContent = `${sel.size} ${sel.size === 1 ? 'producto elegido' : 'productos elegidos'}`; } });
+  el.addEventListener('change', e => { if (e.target.id === 'asProv' || e.target.id === 'asAnt') return pintar(); const i = e.target.closest('[data-asp]'); if (i) { i.checked ? sel.add(+i.dataset.asp) : sel.delete(+i.dataset.asp); $('#asN').textContent = `${sel.size} ${sel.size === 1 ? 'producto elegido' : 'productos elegidos'}`; } });
   el.addEventListener('click', async e => {
     if (e.target.id === 'asTodos') { vis().forEach(p => sel.add(p.id)); return pintar(); }
     if (e.target.id === 'asNada') { sel.clear(); return pintar(); }
@@ -926,6 +933,52 @@ function vStock() {
   pintar();
   api('GET', 'p/stockinfo').then(r => { ult = r.ultimos || {}; pintar(); }).catch(() => {});
 }
+function calcEval(src) {   // cuenta con + − × ÷ y paréntesis (sin eval); null si no se puede calcular
+  const t = String(src).replace(/÷/g, '/').replace(/×/g, '*').replace(/−/g, '-').replace(/,/g, '.').replace(/\s+/g, '');
+  if (!t || !/^[\d.+\-*/()]+$/.test(t)) return null;
+  let i = 0;
+  const num = () => { const m = /^\d+(\.\d+)?|^\.\d+/.exec(t.slice(i)); if (!m) throw 0; i += m[0].length; return Number(m[0]); };
+  const factor = () => { if (t[i] === '-') { i++; return -factor(); } if (t[i] === '+') { i++; return factor(); } if (t[i] === '(') { i++; const v = expr(); if (t[i] !== ')') throw 0; i++; return v; } return num(); };
+  const term = () => { let v = factor(); while (t[i] === '*' || t[i] === '/') { const o = t[i++], w = factor(); if (o === '/' && w === 0) throw 0; v = o === '*' ? v * w : v / w; } return v; };
+  const expr = () => { let v = term(); while (t[i] === '+' || t[i] === '-') { const o = t[i++], w = term(); v = o === '+' ? v + w : v - w; } return v; };
+  try { const v = expr(); return i === t.length && Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : null; } catch { return null; }
+}
+function calculadoraStock(p, inicial, alConfirmar) {   // calculadora chica: se saca la cuenta y se confirma el resultado como stock del producto
+  let expr = String(inicial ?? '').trim(), fresco = expr !== '';   // fresco: si lo primero que se toca es un número, reemplaza al valor que ya estaba
+  const teclas = [['C', '⌫', '(', ')'], ['7', '8', '9', '÷'], ['4', '5', '6', '×'], ['1', '2', '3', '−'], ['0', ',', '+', '=']];
+  const el = dlgProv(`<p style="font-size:17px;margin:0 0 2px"><b>🧮 ${esc(p.nombre)}</b></p><p class="mut" style="margin:0 0 8px">${esc(p.codigo)}</p>
+    <div id="cE" style="min-height:44px;border:1px solid var(--bd);border-radius:10px;padding:8px 10px;font-size:26px;font-weight:700;text-align:right;word-break:break-all;background:var(--bg)"></div>
+    <div id="cR" style="min-height:26px;text-align:right;font-size:18px;margin:4px 2px 8px"></div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${teclas.flat().map(k => `<button type="button" class="btn ${/\d|,/.test(k) ? 'sec' : k === '=' ? '' : 'sec'}" data-k="${k}" style="min-height:52px;padding:0;font-size:22px;font-weight:700;${/[÷×−+()]/.test(k) ? 'color:var(--pri)' : ''}">${k}</button>`).join('')}</div>
+    <div style="display:flex;gap:10px;margin-top:12px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" id="cOk" style="flex:2">Usar como stock</button></div>`, 340);
+  const act = () => {
+    const r = calcEval(expr), ok = r !== null && Number.isInteger(r) && r >= 0;
+    $('#cE').textContent = expr || '0';
+    $('#cR').innerHTML = r === null ? (expr ? '<span class="mut">…</span>' : '') : `= <b>${String(r).replace('.', ',')}</b>${ok ? '' : ` <span style="color:var(--bad);font-size:14px">${r < 0 ? 'no puede ser negativo' : 'tiene que ser un número entero'}</span>`}`;
+    $('#cOk').disabled = !ok; $('#cOk').textContent = ok ? `Usar como stock: ${r}` : 'Usar como stock';
+  };
+  const tecla = k => {
+    if (k === 'C') { expr = ''; fresco = false; }
+    else if (k === '⌫') { expr = expr.slice(0, -1); fresco = false; }
+    else if (k === '=') { const r = calcEval(expr); if (r !== null) expr = String(r).replace('.', ','); fresco = false; }
+    else { if (fresco && /[\d,]/.test(k)) expr = ''; fresco = false; expr += k; }
+    act();
+  };
+  const confirmar = () => { const r = calcEval(expr); if (r === null || !Number.isInteger(r) || r < 0) return; document.removeEventListener('keydown', teclado, true); el.remove(); alConfirmar(r); };
+  const cerrar = () => { document.removeEventListener('keydown', teclado, true); el.remove(); };
+  const teclado = e => {   // teclado de la computadora
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return cerrar(); }
+    if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); return confirmar(); }
+    const k = e.key === 'Backspace' ? '⌫' : e.key === '*' || e.key.toLowerCase() === 'x' ? '×' : e.key === '/' ? '÷' : e.key === '-' ? '−' : e.key === '.' ? ',' : /^[\d+(),]$/.test(e.key) ? e.key : null;
+    if (k) { e.preventDefault(); e.stopPropagation(); tecla(k); }
+  };
+  document.addEventListener('keydown', teclado, true);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (b) return tecla(b.dataset.k);
+    const r = e.target.closest('[data-r]'); if (e.target === el || (r && r.dataset.r === '0')) return cerrar(); if (r) confirmar();
+  });
+  act();
+}
 function vStockNuevo() {
   const lista = () => productos.filter(p => !p.borrado && (skAsig ? skAsig.pids.includes(p.id) : skProv === '' || esDeProv(p, PROV_PDF[+skProv][1])));   // un control asignado solo lleva los productos asignados
   let borr = leerStockBorr();   // lo que se fue escribiendo y todavía no se guardó como control
@@ -935,13 +988,14 @@ function vStockNuevo() {
   const barra = () => { const n = nCargados(); $('#skBar').innerHTML = `<div style="height:90px"></div><div class="bar sel"><div class="tot" style="font-size:15px;white-space:nowrap"><b>${n}</b> de ${lista().length}<br>con stock</div><button class="btn sec" data-skact="cancelar" style="padding:12px 16px;flex:none">Cancelar</button><button class="btn" data-skact="guardar" ${n ? '' : 'disabled'} style="padding:12px 18px">Guardar control</button></div>`; };
   const pintar = () => {
     const t = norm(stockQ).split(/\s+/).filter(Boolean), l = lista().filter(p => t.every(w => norm(p.codigo + ' ' + p.nombre + ' ' + (p.barras || '')).includes(w)));
-    $('#skL').innerHTML = l.length ? `<div class="card skl" style="padding:2px 10px"><div class="pvf pvh skg"><span>Cód.</span><span>Descripción</span><span class="pvs" style="text-align:center">Stock</span></div>${l.map(p => `<div class="pvf skg" style="cursor:default"><span class="pvc">${esc(p.codigo)}</span><span class="pvn">${esc(p.nombre)}<br><button class="btn sec skb" data-skbar="${p.id}" title="${p.barras ? 'Cambiar código de barras' : 'Asociar código de barras'}" aria-label="${p.barras ? 'Cambiar código de barras' : 'Asociar código de barras'}">▮▯ ${p.barras ? esc(p.barras) : 'código de barras'}</button></span><input class="ppc skin" data-skid="${p.id}" inputmode="numeric" autocomplete="off" value="${esc(valor(p))}" placeholder="—"></div>`).join('')}</div>` : vacio('Sin resultados');
+    $('#skL').innerHTML = l.length ? `<div class="card skl" style="padding:2px 10px"><div class="pvf pvh skg skq"><span>Cód.</span><span>Descripción</span><span class="pvs" style="text-align:center">Stock</span></div>${l.map(p => `<div class="pvf skg skq" style="cursor:default"><span class="pvc">${esc(p.codigo)}</span><span class="pvn">${esc(p.nombre)}<br><button class="btn sec skb" data-skbar="${p.id}" title="${p.barras ? 'Cambiar código de barras' : 'Asociar código de barras'}" aria-label="${p.barras ? 'Cambiar código de barras' : 'Asociar código de barras'}">▮▯ ${p.barras ? esc(p.barras) : 'código de barras'}</button></span><span class="skc"><button class="btn sec skcb" data-skcalc="${p.id}" title="Calculadora" aria-label="Calculadora">🧮</button><input class="ppc skin" data-skid="${p.id}" inputmode="numeric" autocomplete="off" value="${esc(valor(p))}" placeholder="—"></span></div>`).join('')}</div>` : vacio('Sin resultados');
     barra();
   };
   const porCodigo = cod => { cod = sinCeros(String(cod).trim()); return cod ? productos.filter(x => !x.borrado && x.barras && sinCeros(x.barras) === cod) : []; };   // puede haber varios productos con el mismo código
   const pedirCant = (p, seguir) => {   // ventanita con la descripción para poner la cantidad del producto escaneado
-    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>${esc(p.nombre)}</b></p><p class="mut" style="margin:0 0 12px">${esc(p.codigo)}</p><label>Cantidad</label><input id="skC" inputmode="numeric" autocomplete="off" value="${esc(valor(p))}" style="width:100%;font-size:28px;font-weight:700;text-align:center"><div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Aceptar</button></div>`);
+    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>${esc(p.nombre)}</b></p><p class="mut" style="margin:0 0 12px">${esc(p.codigo)}</p><label>Cantidad</label><div style="display:flex;gap:8px"><input id="skC" inputmode="numeric" autocomplete="off" value="${esc(valor(p))}" style="flex:1 1 0;min-width:0;font-size:28px;font-weight:700;text-align:center"><button type="button" class="btn sec" id="skCalc" aria-label="Calculadora" title="Calculadora" style="flex:none;width:56px;padding:0;font-size:24px">🧮</button></div><div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Aceptar</button></div>`);
     const inp = $('#skC'), ok = () => { const v = inp.value.trim(); if (v === '') return toast('Poné la cantidad'); borr[p.id] = v; guardarStockBorr(borr); el.remove(); pintar(); if (seguir) seguir(); };
+    $('#skCalc').onclick = () => calculadoraStock(p, inp.value, v => { inp.value = String(v); inp.focus(); inp.select(); });
     inp.oninput = () => { const v = inp.value.replace(/[^\d]/g, ''); if (v !== inp.value) inp.value = v; };
     inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } };
     el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (b) ok(); });
@@ -957,7 +1011,10 @@ function vStockNuevo() {
   $('#skQ').oninput = e => { stockQ = e.target.value; pintar(); };
   $('#skQ').onkeydown = e => { if (e.key !== 'Enter') return; if (porCodigo(e.target.value).length || /^\d{8,}$/.test(e.target.value.trim())) { e.preventDefault(); leido(e.target.value); } };   // el lector escribe el número y manda Enter
   if ($('#skCam')) $('#skCam').onclick = escanear;
-  $('#skL').addEventListener('click', e => { const b = e.target.closest('[data-skbar]'); if (!b) return; const p = productos.find(x => x.id === +b.dataset.skbar); if (p) asociarBarras(p, pintar); });
+  $('#skL').addEventListener('click', e => {
+    const k = e.target.closest('[data-skcalc]');
+    if (k) { const p = productos.find(x => x.id === +k.dataset.skcalc); if (p) calculadoraStock(p, valor(p), v => { borr[p.id] = String(v); guardarStockBorr(borr); const i = document.querySelector(`.skin[data-skid="${p.id}"]`); if (i) i.value = String(v); barra(); }); return; }
+    const b = e.target.closest('[data-skbar]'); if (!b) return; const p = productos.find(x => x.id === +b.dataset.skbar); if (p) asociarBarras(p, pintar); });
   $('#skP').onchange = e => { skProv = e.target.value; pintar(); };
   $('#skL').oninput = e => { const i = e.target.closest('.skin'); if (!i) return; const v = i.value.replace(/[^\d]/g, ''); if (v !== i.value) i.value = v; borr[i.dataset.skid] = v; guardarStockBorr(borr); barra(); };
   $('#skL').onfocusin = e => { if (e.target.classList.contains('skin')) setTimeout(() => e.target.select(), 0); };   // al tocar un campo se selecciona el número: lo que se escribe lo reemplaza
