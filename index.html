@@ -1917,9 +1917,12 @@ async function abrirProducto(p) {
     e.preventDefault();
     const f = new FormData(e.target), d = Object.fromEntries(f);
     d.activo = !!f.get('activo'); d.promo = !!f.get('promo'); d.usaStock = !!f.get('usaStock'); if (!d.usaStock) delete d.stock;   // sin control de stock el número oculto lo lleva el sistema: no se pisa con el que se vio al abrir
+    const eraPromo = !!(productos.find(x => x.id === editando.id) || {}).promo;   // si ya estaba en promoción, no es una promo nueva
     try {
-      if (editando.id) await api('PUT', 'p/productos/' + editando.id, d); else await api('POST', 'p/productos', d);
+      let r; if (editando.id) r = await api('PUT', 'p/productos/' + editando.id, d); else r = await api('POST', 'p/productos', d);
       await cargar(); toast('Guardado'); cerrarModal();
+      const pn = productos.find(x => x.id === ((r && r.id) || editando.id));
+      if (pn && !eraPromo && hayPromo(pn) && pn.activo) ofrecerNovedad(textoNovedadPromoProd(pn));   // promo nueva: se ofrece avisar a los vendedores
     } catch (er) { toast(er.message); }
   };
 }
@@ -1976,11 +1979,28 @@ function pintarCombo() {
     };
   });
 }
+/* al crear una promoción nueva se ofrece avisar a los vendedores con una novedad (el texto sale armado y se puede editar) */
+function ofrecerNovedad(texto, titulo = 'Nueva promoción') {
+  const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px;flex:none"><b>📣 ¿Avisar a los vendedores?</b></p><p class="mut" style="margin:0 0 8px;flex:none">Armamos una novedad con la promoción nueva. Podés editarla antes de enviarla.</p><textarea id="nvT" maxlength="2000" style="flex:1 1 auto;min-height:160px;width:100%;font:inherit">${esc(texto)}</textarea><div style="display:flex;gap:10px;margin-top:12px;flex:none"><button class="btn" data-r="1" style="flex:2">📣 Enviar novedad</button><button class="btn sec" data-r="0" style="flex:1">No enviar</button></div>`, true);
+  el.id = 'dlgNovPromo';
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    if (b.dataset.r === '0') return el.remove();
+    const t = $('#nvT').value.trim(); if (!t) return toast('Escribí la novedad');
+    try { await api('POST', 'p/novedades', { titulo, texto: t, para: 'todos', fija: false }); novedades = (await api('GET', 'p/novedades')).novedades; cacheDatos(); el.remove(); toast('Novedad enviada ✓'); } catch (er) { toast(er.message); }
+  });
+}
+const textoNovedadPromoProd = p => `🏷️ Nueva promoción (${new Date().toLocaleDateString('es-AR')})\n\n${p.codigo} · ${p.nombre}\n${promoDesc(p)}${p.precio > 0 ? ` (precio normal ${money(p.precio)})` : ''}`;
+function textoNovedadPromoCombo(c) {
+  const grupos = c.grupos.map(g => `• ${g.cant} ${g.maxVar ? `(de hasta ${g.maxVar} ${g.maxVar === 1 ? 'variedad' : 'variedades'}) ` : ''}de: ${g.pids.map(pid => { const p = productos.find(x => x.id === pid) || {}; return `${p.codigo || '?'} · ${p.nombre || '?'}${c.tipo === 'precio' && c.precios && c.precios[pid] ? ' ' + money(c.precios[pid]) : ''}`; }).join(' / ') || ((g.perdidos || []).join(', '))}`).join('\n');
+  return `🏷️ Nueva promoción (${new Date().toLocaleDateString('es-AR')})\n\n${c.nombre}\nLlevando:\n${grupos}\n${c.tipo === 'precio' ? 'Con precio especial en cada producto.' : c.pct + '% de descuento'}`.slice(0, 2000);
+}
 async function guardarCombo() {
   const c = comboEd, d = { nombre: c.nombre, activa: c.activa, tipo: c.tipo, pct: c.pct, precios: c.precios, grupos: c.grupos.map(g => ({ cant: g.cant, maxVar: g.maxVar, pids: g.pids, perdidos: g.perdidos || [] })), preciosCod: c.preciosCod };
   try {
-    if (c.id) await api('PUT', 'p/combos/' + c.id, d); else await api('POST', 'p/combos', d);
+    let nuevo = null; if (c.id) await api('PUT', 'p/combos/' + c.id, d); else nuevo = await api('POST', 'p/combos', d);
     await cargar(); toast('Promo guardada'); cerrarModal();
+    if (nuevo && d.activa) ofrecerNovedad(textoNovedadPromoCombo({ ...d, ...nuevo }));   // promo nueva: se ofrece avisar a los vendedores
   } catch (e) { toast(e.message); }
 }
 function cerrarModal() {
