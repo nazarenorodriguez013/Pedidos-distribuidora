@@ -42,7 +42,7 @@ http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  if (url.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  if (url.startsWith('/api/')) { res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-App-Version', VERSION); }   // la app compara esta versión con la que cargó y avisa si hay una nueva
   try {
     if (url === '/api/version') return send(res, 200, { v: VERSION });
     if (url.startsWith('/api/p/')) return await pedidos(req, res, url, body, send, pool, SECRET);

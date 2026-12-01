@@ -265,6 +265,7 @@ async function api(method, url, data) {
   let r;
   try { r = await fetch('/api/' + url, { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: data ? JSON.stringify(data) : undefined }); }
   catch { throw Object.assign(new Error('Sin señal'), { offline: true }); }
+  const vs = r.headers.get('x-app-version'); if (vs) { try { if (VERSION_APP && VERSION_APP !== '__VERSION__' && vs !== VERSION_APP) avisoVersionNueva(); } catch {} }   // la versión viaja en cada respuesta: si cambió, se avisa sin consultar aparte
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && url !== 'p/login') { salir(); throw new Error('Sesión vencida'); }
   if (!r.ok) throw Object.assign(new Error(j.error || 'Error'), j.cambio ? { cambio: true } : {});
@@ -286,7 +287,14 @@ function estado() {
   const t = [!navigator.onLine ? 'Sin señal: lo que cargues se guarda y se envía cuando vuelva' : '', n ? `${n} pedido(s) esperando para enviarse` : '', rech ? `${rech} pedido(s) rechazado(s), revisalos en Pedidos` : '', nc ? `${nc} control(es) de stock esperando para enviarse` : '', rc ? `${rc} control(es) de stock rechazado(s) por el servidor` : ''].filter(Boolean).join(' · ');
   el.hidden = !t; el.textContent = t;
 }
-let sincronizando = false;
+let sincronizando = false, syncT = null, syncMs = 0;
+function programarSync() {   // reintenta solo mientras haya algo sin enviar (15 s, 30 s, 1 min… hasta 5 min); sin nada pendiente no corre nada
+  clearTimeout(syncT);
+  if (!colaMia().some(x => !x.error) && !colaCtl().some(x => !x.error)) { syncMs = 0; return; }
+  if (!navigator.onLine) return;   // sin señal espera al evento «online»
+  syncMs = Math.min(syncMs ? syncMs * 2 : 15000, 300000); syncT = setTimeout(sincronizar, syncMs);
+}
+const sincronizarYa = () => { syncMs = 0; return sincronizar(); };
 async function sincronizar() {
   if (sincronizando || !token || !user) return;
   sincronizando = true;
@@ -312,11 +320,11 @@ async function sincronizar() {
     if (enviados) { try { await cargar(); } catch {} toast(`${enviados} pedido(s) enviado(s)`); }
     if (rechazados) toast(`${rechazados} pedido(s) rechazado(s) por el servidor`);
     if (enviados || rechazados) { if (view === 'pedidos' || view === 'menu') render(); }
-  } finally { sincronizando = false; estado(); }
+  } finally { sincronizando = false; estado(); programarSync(); }
 }
-window.addEventListener('online', () => { estado(); sincronizar(); });
+window.addEventListener('online', () => { estado(); sincronizarYa(); });
 window.addEventListener('offline', estado);
-setInterval(sincronizar, 30000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && token) sincronizarYa(); });   // lo guardado sin señal se reintenta al volver la conexión o al volver a abrir la app (sin consultar cada tanto)
 
 async function cargar() {
   if (esStock()) { const r = await api('GET', 'p/productos'); productos = r.productos.sort((x, y) => x.nombre.localeCompare(y.nombre)); clientes = []; combos = []; novedades = []; pedidos = []; usuarios = []; dbOk = true; cacheDatos(); return; }
@@ -1053,7 +1061,7 @@ function vStockNuevo() {
       if (!er.offline) return toast(er.message);
       const en = new Date().toISOString();   // sin señal: queda en el teléfono con la fecha de ahora y se envía cuando vuelva internet
       if (!lsSet('pd_cola_ctl', [...leerColaCtl(), { u: user.id, uid, en, responsable, proveedor: provNom, items, ...(skAsig ? { asignacionId: skAsig.id } : {}) }])) return toast('No se pudo guardar en el teléfono');
-      terminar(en, true);
+      programarSync(); terminar(en, true);
     }
   };
   pintar();
@@ -1534,7 +1542,7 @@ async function guardarPedido() {
     // sin señal: queda en el teléfono y se envía solo cuando vuelva
     const total = totalDraft();
     if (!lsSet('pd_cola', [...leerCola(), { uid: draft.uid, u: user.id, body, total, t: new Date().toISOString() }])) return toast('No hay espacio para guardar el pedido');
-    descartarBorrador(); toast('Sin señal: pedido guardado, se enviará solo'); if (draft.dia) { fdia = draft.dia; fdiaInit = true; } volverA('pedidos');
+    programarSync(); descartarBorrador(); toast('Sin señal: pedido guardado, se enviará solo'); if (draft.dia) { fdia = draft.dia; fdiaInit = true; } volverA('pedidos');
   }
 }
 
@@ -2792,7 +2800,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'nueva-version') avisoVersionNueva(); });
 }
-setTimeout(revisarVersion, 4000); setInterval(revisarVersion, 5 * 60 * 1000);
+setTimeout(revisarVersion, 4000);   // se revisa al abrir y al volver a la app (sin consultar cada tanto)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion(); });
 </script>
 </body>
