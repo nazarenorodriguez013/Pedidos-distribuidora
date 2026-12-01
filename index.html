@@ -866,7 +866,7 @@ function editarVenc(x, alTerminar) {   // cargar o editar un vencimiento
   };
   const prod = () => productos.find(p => p.id === pid);
   const todo = () => {   // botón "todo el stock": la cantidad es el stock actual (último control) y todo tiene esa fecha
-    const p = prod(), t = $('#vnTodo'), n = p && p.existencia !== null && p.existencia !== undefined ? Math.floor(Number(p.existencia)) : null;
+    const p = prod(), t = $('#vnTodo'), n = !p ? null : typeof p.stock === 'number' ? Math.floor(p.stock) : p.existencia !== null && p.existencia !== undefined ? Math.floor(Number(p.existencia)) : null;   // el stock del producto (el de la lista cargada); si no tiene, el del último control
     t.style.display = n > 0 ? '' : 'none'; if (n > 0) { t.dataset.n = n; t.textContent = `📦 Todo el stock actual vence en esa fecha (${n} u.)`; }
   };
   if (!x) { $('#vnQ').oninput = pintar; pintar(); }

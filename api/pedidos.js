@@ -1143,7 +1143,7 @@ module.exports = async function (req, res, url, body, send, pool, secret) {
     const visible = x => rec !== 'pedidos' || admin || x.vendedorId === yo.id;
     if (!id && req.method === 'GET') {
       const l = list.filter(visible);
-      if (rec === 'productos' && esStock) return send(res, 200, { productos: l.map(p => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, proveedor: p.proveedor || '', barras: p.barras || '', existencia: p.existencia ?? null, existenciaEn: p.existenciaEn || null })) });   // el usuario de stock no ve precios ni nada más
+      if (rec === 'productos' && esStock) return send(res, 200, { productos: l.map(p => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, proveedor: p.proveedor || '', barras: p.barras || '', existencia: p.existencia ?? null, existenciaEn: p.existenciaEn || null, stock: typeof p.stock === 'number' ? p.stock : null })) });   // el usuario de stock no ve precios ni nada más
       return send(res, 200, { [rec]: rec === 'pedidos' ? [...l].reverse().map(o => admin ? o : sinInterno(o)) : rec === 'productos' && !admin ? l.map(({ existencia, existenciaEn, existenciaPor, barras, ...p }) => p.usaStock ? p : (({ stock, ...q }) => q)(p)) : l });   // el proveedor del producto viaja con el producto (no se muestra: solo filtra el PDF); el stock lo ven el administrador y el usuario de stock
     }
     if (rec === 'productos' && req.method !== 'GET') soloAdmin();
