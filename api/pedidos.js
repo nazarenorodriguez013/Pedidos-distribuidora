@@ -354,11 +354,32 @@ function actualDe(c) {   // stock actual de cada producto del control = lo que s
   return m;
 }
 const cantsStock = o => new Map(o && !o.stockRepuesto ? o.items.map(i => [i.pid, i.cant]) : []);
+function ajustarVenc(p, delta) {   // lo que se vende descuenta de los vencimientos cargados del producto (primero el que vence antes); si el pedido baja, se rechaza o se elimina, la cantidad vuelve
+  if (!delta || !Array.isArray(state.vencimientos)) return;
+  const l = state.vencimientos.filter(v => v.pid === p.id || (v.codigo && v.codigo === p.codigo));
+  if (delta > 0) {
+    let q = delta;
+    for (const v of l.filter(v => v.estado === 'activo' && v.cant > 0).sort((x, y) => x.fecha.localeCompare(y.fecha) || x.id - y.id)) {
+      if (q <= 0) break;
+      const t = Math.min(q, v.cant); v.cant -= t; v.vendido = (v.vendido || 0) + t; q -= t;
+      if (!v.cant) { v.estado = 'resuelto'; v.auto = true; v.resueltoEn = new Date().toISOString(); v.resueltoPor = 'Pedidos (se vendió todo)'; }
+    }
+  } else {
+    let q = -delta;
+    for (const v of l.filter(v => v.vendido > 0).sort((x, y) => y.fecha.localeCompare(x.fecha) || y.id - x.id)) {
+      if (q <= 0) break;
+      const t = Math.min(q, v.vendido); v.cant += t; v.vendido -= t; q -= t;
+      if (v.estado === 'resuelto' && v.auto) { v.estado = 'activo'; delete v.auto; delete v.resueltoEn; delete v.resueltoPor; }
+    }
+  }
+}
 function ajustarStock(viejo, nuevo) {
   const a = cantsStock(viejo), b = cantsStock(nuevo);
   for (const pid of new Set([...a.keys(), ...b.keys()])) {
     const p = state.productos.find(x => x.id === pid);
-    if (p && typeof p.stock === 'number') p.stock -= (b.get(pid) || 0) - (a.get(pid) || 0);   // se descuenta siempre (aunque no se controle); puede quedar en negativo
+    const dif = (b.get(pid) || 0) - (a.get(pid) || 0);
+    if (p) ajustarVenc(p, dif);
+    if (p && typeof p.stock === 'number') p.stock -= dif;   // se descuenta siempre (aunque no se controle); puede quedar en negativo
   }
 }
 function reponerStock(o, reponer) {   // pedido rechazado: la mercadería vuelve al stock; si se quita el rechazo, se descuenta de nuevo
@@ -716,8 +737,8 @@ module.exports = async function (req, res, url, body, send, pool, secret) {
       const v = id ? s.vencimientos.find(x => x.id === id) : null; if (!v) throw { code: 404, msg: 'No existe' };
       if (req.method === 'PUT') {
         const b = await body(req, 1e5);
-        if (b.accion === 'resuelto') { v.estado = 'resuelto'; v.resueltoEn = new Date().toISOString(); v.resueltoPor = yo.nombre; }
-        else if (b.accion === 'reabrir') { v.estado = 'activo'; delete v.resueltoEn; delete v.resueltoPor; }
+        if (b.accion === 'resuelto') { v.estado = 'resuelto'; delete v.auto; v.resueltoEn = new Date().toISOString(); v.resueltoPor = yo.nombre; }
+        else if (b.accion === 'reabrir') { v.estado = 'activo'; delete v.resueltoEn; delete v.resueltoPor; delete v.auto; if (!(v.cant >= 1)) { v.cant = v.vendido || 1; v.vendido = 0; } }
         else Object.assign(v, valida(b));
         await save(pool); return send(res, 200, v);
       }
