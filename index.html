@@ -850,15 +850,23 @@ function vVenc() {
 }
 function editarVenc(x, alTerminar) {   // cargar o editar un vencimiento
   let pid = x ? x.pid : 0;
-  const el = dlgProv(`<p style="font-size:18px;margin:0 0 8px;flex:none"><b>${x ? 'Editar vencimiento' : 'Cargar vencimiento'}</b></p>${x ? `<p style="margin:0 0 8px;flex:none"><b>${esc(x.nombre)}</b><br><span class="mut">${esc(x.codigo)}</span></p>` : `<label style="flex:none">Producto</label><input id="vnQ" type="search" placeholder="Buscar por nombre o código" autocomplete="off" style="width:100%;flex:none"><div id="vnP" style="flex:1 1 auto;min-height:60px;max-height:220px;overflow:auto;margin:6px 0"></div>`}<label style="flex:none">Fecha de vencimiento</label><input id="vnF" type="date" value="${x ? x.fecha : ''}" style="width:100%;flex:none"><label style="flex:none">Cantidad (unidades)</label><input id="vnC" inputmode="numeric" value="${x ? x.cant : ''}" autocomplete="off" style="width:100%;flex:none"><label style="flex:none">Nota (opcional)</label><input id="vnN" maxlength="200" value="${x ? esc(x.nota) : ''}" autocomplete="off" placeholder="Ej: lote, ubicación" style="width:100%;flex:none"><div style="display:flex;gap:10px;margin-top:12px;flex:none"><button class="btn" data-r="1" style="flex:2">Guardar</button><button class="btn sec" data-r="0" style="flex:1">Cancelar</button></div>`, true);
+  const el = dlgProv(`<p style="font-size:18px;margin:0 0 8px;flex:none"><b>${x ? 'Editar vencimiento' : 'Cargar vencimiento'}</b></p>${x ? `<p style="margin:0 0 8px;flex:none"><b>${esc(x.nombre)}</b><br><span class="mut">${esc(x.codigo)}</span></p>` : `<label style="flex:none">Producto</label><input id="vnQ" type="search" placeholder="Buscar por nombre o código" autocomplete="off" style="width:100%;flex:none"><div id="vnP" style="flex:1 1 auto;min-height:60px;max-height:220px;overflow:auto;margin:6px 0"></div>`}<label style="flex:none">Fecha de vencimiento</label><input id="vnF" type="date" value="${x ? x.fecha : ''}" style="width:100%;flex:none"><label style="flex:none">Cantidad (unidades)</label><div style="display:flex;gap:8px;align-items:center;flex:none"><button type="button" class="btn sec" id="vnCalc" title="Calculadora" style="flex:none;width:52px;min-height:48px;padding:0;font-size:22px">🧮</button><input id="vnC" inputmode="numeric" value="${x ? x.cant : ''}" autocomplete="off" style="flex:1 1 0;min-width:0"></div><button type="button" class="btn sec" id="vnTodo" style="display:none;margin-top:8px;flex:none;min-height:44px;font-size:15px"></button><label style="flex:none">Nota (opcional)</label><input id="vnN" maxlength="200" value="${x ? esc(x.nota) : ''}" autocomplete="off" placeholder="Ej: lote, ubicación" style="width:100%;flex:none"><div style="display:flex;gap:10px;margin-top:12px;flex:none"><button class="btn" data-r="1" style="flex:2">Guardar</button><button class="btn sec" data-r="0" style="flex:1">Cancelar</button></div>`, true);
   const pintar = () => {
     const box = $('#vnP'); if (!box) return;
     const t = norm($('#vnQ').value).split(/\s+/).filter(Boolean), l = productos.filter(p => !p.borrado && (pid === p.id || (t.length && t.every(w => norm(p.codigo + ' ' + p.nombre).includes(w))))).slice(0, 30);
     box.innerHTML = l.length ? l.map(p => `<div data-vp="${p.id}" style="padding:9px 8px;border:2px solid ${pid === p.id ? 'var(--pri)' : 'var(--bd)'};border-radius:10px;margin-bottom:6px;cursor:pointer"><b>${esc(p.nombre)}</b><br><span class="mut" style="font-size:12px">${esc(p.codigo)}</span></div>`).join('') : '<p class="mut" style="margin:6px 2px">Escribí para buscar el producto</p>';
   };
+  const prod = () => productos.find(p => p.id === pid);
+  const todo = () => {   // botón "todo el stock": la cantidad es el stock actual (último control) y todo tiene esa fecha
+    const p = prod(), t = $('#vnTodo'), n = p && p.existencia !== null && p.existencia !== undefined ? Math.floor(Number(p.existencia)) : null;
+    t.style.display = n > 0 ? '' : 'none'; if (n > 0) { t.dataset.n = n; t.textContent = `📦 Todo el stock actual vence en esa fecha (${n} u.)`; }
+  };
   if (!x) { $('#vnQ').oninput = pintar; pintar(); }
+  todo();
   el.addEventListener('click', async e => {
-    const p = e.target.closest('[data-vp]'); if (p) { pid = +p.dataset.vp; return pintar(); }
+    const p = e.target.closest('[data-vp]'); if (p) { pid = +p.dataset.vp; pintar(); return todo(); }
+    if (e.target.closest('#vnTodo')) { $('#vnC').value = $('#vnTodo').dataset.n; return; }
+    if (e.target.closest('#vnCalc')) { const pr = prod(); if (!pr) return toast('Elegí el producto'); return calculadoraStock(pr, $('#vnC').value, v => { $('#vnC').value = String(v); }); }
     const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (!b) return;
     if (!pid) return toast('Elegí el producto');
     const d = { fecha: $('#vnF').value, cant: $('#vnC').value, nota: $('#vnN').value };
