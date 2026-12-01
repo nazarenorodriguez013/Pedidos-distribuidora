@@ -1238,6 +1238,13 @@ function filtrar(arr) {   // al buscar, primero el código exacto (005 antes que
 function enlazarBuscador(pintar) { $('#q').oninput = e => { q = e.target.value; pintar(); }; pintar(); }
 const vacio = t => `<p class="mut" style="text-align:center;padding:24px 0">${t}</p>`;
 const sinPrecio = p => !(p.precio > 0);
+const codProd = v => String(v ?? '').trim().toLowerCase().replace(/^0+(?=\d)/, '');
+let _pmSrc = null, _pmN = -1, _pm = new Map();
+const stockProv = x => {   // el stock de las listas de proveedores es el del producto (lista cargada en Productos/Listado, por código); si el producto no está o no tiene stock, queda el de la lista del proveedor
+  if (_pmSrc !== productos || _pmN !== productos.length) { _pmSrc = productos; _pmN = productos.length; _pm = new Map(); for (const p of productos) if (!p.borrado && p.codigo !== '' && p.codigo != null) _pm.set(codProd(p.codigo), p); }
+  const p = _pm.get(codProd(x.codigo));
+  return p && typeof p.stock === 'number' ? p.stock : (x.stock || 0);
+};
 const agotado = p => !!p.usaStock && !(p.stock > 0);   // controla stock y no queda
 const stockDisp = p => (p.stock || 0) + (draft && draft.id && draft.orig && draft.orig[p.id] ? draft.orig[p.id].cant : 0);   // lo que queda más lo que este pedido ya tenía
 const faltante = p => sinPrecio(p) || !p.activo || agotado(p);   // en 0 o desactivado: no se puede pedir
@@ -2407,15 +2414,15 @@ function pintarProv() {
   if (provSel && !nombres.includes(provSel)) provSel = '';
   const t = norm(provQ).split(/\s+/).filter(Boolean);
   if (view === 'proveedores' && !t.length) {   // sin elegir: solo la lista de proveedores
-    $('#pvLista').innerHTML = nombres.length ? `<div class="card cols2">${nombres.map(n => { const it = provs.filter(x => x.proveedor === n); return `<div class="row" data-pvprov="${esc(n)}" style="cursor:pointer"><span style="font-size:22px">🏭</span><div class="nm"><b>${esc(n)}</b><span class="mut">${it.length} ${it.length === 1 ? 'producto' : 'productos'} · ${it.reduce((a, x) => a + (x.stock || 0), 0)} u. en stock</span></div><span class="mut">›</span></div>`; }).join('')}</div><div class="fgrid" style="margin-top:14px"><button class="btn sec" data-pvact="excel">📊 Descargar Excel</button></div>` : vacio('Todavía no cargaste ninguna lista de proveedores');
+    $('#pvLista').innerHTML = nombres.length ? `<div class="card cols2">${nombres.map(n => { const it = provs.filter(x => x.proveedor === n); return `<div class="row" data-pvprov="${esc(n)}" style="cursor:pointer"><span style="font-size:22px">🏭</span><div class="nm"><b>${esc(n)}</b><span class="mut">${it.length} ${it.length === 1 ? 'producto' : 'productos'} · ${it.reduce((a, x) => a + stockProv(x), 0)} u. en stock</span></div><span class="mut">›</span></div>`; }).join('')}</div><div class="fgrid" style="margin-top:14px"><button class="btn sec" data-pvact="excel">📊 Descargar Excel</button></div>` : vacio('Todavía no cargaste ninguna lista de proveedores');
     return;
   }
   const l = provs.filter(x => (!provSel || x.proveedor === provSel) && t.every(w => norm(x.codigo + ' ' + x.nombre + ' ' + x.proveedor).includes(w)));
   if (!l.length) { $('#pvLista').innerHTML = vacio(provs.length ? 'Sin resultados' : 'Todavía no cargaste ninguna lista de proveedores'); return; }
   const g = {}; l.forEach(x => (g[x.proveedor] = g[x.proveedor] || []).push(x));
   $('#pvLista').innerHTML = Object.keys(g).sort((a, b) => norm(a).localeCompare(norm(b))).map(n => {
-    const it = g[n].sort((a, b) => norm(a.nombre).localeCompare(norm(b.nombre))), unid = it.reduce((a, x) => a + (x.stock || 0), 0);
-    return `<div style="margin-top:12px;padding:8px 2px;border-bottom:2px solid var(--bd)"><b style="font-size:17px">🏭 ${esc(n)}</b> <span class="mut">· <b class="cnt">${it.length}</b> ${it.length === 1 ? 'producto' : 'productos'} · ${unid} u. en stock</span></div><div class="card" style="margin-top:6px;padding:2px 10px"><div class="pvf pvh"><span>Código</span><span>Descripción</span><span class="pvs">Stock</span><span class="pvp">Costo</span></div>${it.map(x => `<div data-pv="${x.id}" class="pvf"><span class="pvc">${esc(x.codigo)}</span><span class="pvn">${esc(x.nombre || x.codigo)}</span><span class="pvs${x.stock > 0 ? '' : ' cero'}">${x.stock || 0}</span><b class="pvp">${money(x.precio)}</b></div>`).join('')}</div>`;
+    const it = g[n].sort((a, b) => norm(a.nombre).localeCompare(norm(b.nombre))), unid = it.reduce((a, x) => a + stockProv(x), 0);
+    return `<div style="margin-top:12px;padding:8px 2px;border-bottom:2px solid var(--bd)"><b style="font-size:17px">🏭 ${esc(n)}</b> <span class="mut">· <b class="cnt">${it.length}</b> ${it.length === 1 ? 'producto' : 'productos'} · ${unid} u. en stock</span></div><div class="card" style="margin-top:6px;padding:2px 10px"><div class="pvf pvh"><span>Código</span><span>Descripción</span><span class="pvs">Stock</span><span class="pvp">Costo</span></div>${it.map(x => `<div data-pv="${x.id}" class="pvf"><span class="pvc">${esc(x.codigo)}</span><span class="pvn">${esc(x.nombre || x.codigo)}</span><span class="pvs${stockProv(x) > 0 ? '' : ' cero'}">${stockProv(x)}</span><b class="pvp">${money(x.precio)}</b></div>`).join('')}</div>`;
   }).join('') + `<div class="fgrid" style="margin-top:14px"><button class="btn sec" data-pvact="excel">📊 Descargar Excel</button>${provSel ? '<button class="btn sec" data-pvact="borrarprov" style="color:var(--bad)">🗑 Borrar este proveedor</button>' : ''}</div>`;
 }
 function dlgProv(html, grande) {
@@ -2427,7 +2434,7 @@ function editarProv(x) {
   const el = dlgProv(`<p style="font-size:18px;margin:0 0 8px"><b>${x ? 'Editar producto' : 'Agregar producto'}</b></p>
     <label>Proveedor</label><input id="pvP" list="pvProvs" value="${esc(x ? x.proveedor : provSel)}" autocomplete="off"><datalist id="pvProvs">${[...new Set(provs.map(v => v.proveedor))].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     <label>Código</label><input id="pvC" value="${esc(x ? x.codigo : '')}" autocomplete="off"><label>Descripción</label><input id="pvD" value="${esc(x ? x.nombre : '')}" autocomplete="off">
-    <div class="fgrid"><div><label>Stock</label><input id="pvS" inputmode="numeric" value="${x ? x.stock : ''}"></div><div><label>Costo</label><input id="pvPr" inputmode="decimal" value="${x ? String(x.precio).replace('.', ',') : ''}"></div></div>
+    <div class="fgrid"><div><label>Stock (solo si el producto no está en Productos)</label><input id="pvS" inputmode="numeric" value="${x ? x.stock : ''}"></div><div><label>Costo</label><input id="pvPr" inputmode="decimal" value="${x ? String(x.precio).replace('.', ',') : ''}"></div></div>
     <div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Guardar</button></div>${x ? '<button class="btn sec" data-r="D" style="margin-top:10px;color:var(--bad)">🗑 Eliminar producto</button>' : ''}`);
   el.addEventListener('click', async e => {
     const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (!b) return;
@@ -2500,7 +2507,7 @@ async function leerListaProv(f) {
 }
 function excelProv() {
   if (!window.XLSX) return toast('No cargó el generador de Excel (revisá la conexión)');
-  const ws = XLSX.utils.json_to_sheet(provs.slice().sort((a, b) => norm(a.proveedor).localeCompare(norm(b.proveedor)) || norm(a.nombre).localeCompare(norm(b.nombre))).map(x => ({ 'Proveedor': x.proveedor, 'Código': x.codigo, 'Descripción': x.nombre, 'Costo': x.precio, 'Stock': x.stock })));
+  const ws = XLSX.utils.json_to_sheet(provs.slice().sort((a, b) => norm(a.proveedor).localeCompare(norm(b.proveedor)) || norm(a.nombre).localeCompare(norm(b.nombre))).map(x => ({ 'Proveedor': x.proveedor, 'Código': x.codigo, 'Descripción': x.nombre, 'Costo': x.precio, 'Stock': stockProv(x) })));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Proveedores');
   XLSX.writeFile(wb, 'proveedores-' + new Date().toISOString().slice(0, 10) + '.xlsx');
 }
@@ -2561,7 +2568,7 @@ function vPedProv() {
   const pintar = () => {
     const t = norm(pedProvQ).split(/\s+/).filter(Boolean), todos = provs.filter(x => x.proveedor === provSel).sort((a, b) => norm(a.nombre).localeCompare(norm(b.nombre)));
     const l = todos.filter(x => t.every(w => norm(x.codigo + ' ' + x.nombre).includes(w)));
-    $('#ppLista').innerHTML = l.length ? `<div class="card" style="padding:2px 10px"><div class="pvf pp pvh"><span>Código</span><span>Descripción</span><span class="pvs">Stock</span><span class="pvs" style="text-align:center">Cantidad</span></div>${l.map(x => `<div class="pvf pp" style="cursor:default"><span class="pvc">${esc(x.codigo)}</span><span class="pvn">${esc(x.nombre || x.codigo)}</span><span class="pvs${x.stock > 0 ? '' : ' cero'}">${x.stock || 0}</span><input class="ppc" data-ppid="${x.id}" inputmode="numeric" placeholder="0" value="${pedProv[x.id] || ''}"></div>`).join('')}</div>` : vacio('Sin resultados');
+    $('#ppLista').innerHTML = l.length ? `<div class="card" style="padding:2px 10px"><div class="pvf pp pvh"><span>Código</span><span>Descripción</span><span class="pvs">Stock</span><span class="pvs" style="text-align:center">Cantidad</span></div>${l.map(x => `<div class="pvf pp" style="cursor:default"><span class="pvc">${esc(x.codigo)}</span><span class="pvn">${esc(x.nombre || x.codigo)}</span><span class="pvs${stockProv(x) > 0 ? '' : ' cero'}">${stockProv(x)}</span><input class="ppc" data-ppid="${x.id}" inputmode="numeric" placeholder="0" value="${pedProv[x.id] || ''}"></div>`).join('')}</div>` : vacio('Sin resultados');
     barra();
   };
   const barra = () => {
