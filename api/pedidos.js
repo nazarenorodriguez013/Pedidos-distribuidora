@@ -618,21 +618,27 @@ function notificar(userIds, payload, pool) {
 
 const hoyAR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // día en Argentina (UTC−3)
 const diasHasta = f => Math.round((Date.parse(f + 'T12:00:00Z') - Date.parse(hoyAR() + 'T12:00:00Z')) / 864e5);
-async function avisarVencimientos(pool) {   // resumen para los administradores: lo vencido y lo que vence en los próximos 30 días
-  const l = (state.vencimientos || []).filter(x => x.estado === 'activo' && diasHasta(x.fecha) <= 30).sort((a, b) => a.fecha.localeCompare(b.fecha));
+async function avisarVencimientos(pool, soloSemana) {   // aviso para los administradores: todo lo vencido y lo que vence en 30 días; con soloSemana, solo lo que vence en los próximos 7 días
+  const act = (state.vencimientos || []).filter(x => x.estado === 'activo').sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const l = soloSemana ? act.filter(x => { const d = diasHasta(x.fecha); return d >= 0 && d <= 7; }) : act.filter(x => diasHasta(x.fecha) <= 30);
   const venc = l.filter(x => diasHasta(x.fecha) < 0).length, prox = l.length - venc;
   if (!l.length) return { enviado: false, n: 0 };
   const cuando = d => d < 0 ? `vencido hace ${-d} d` : d === 0 ? 'vence hoy' : `${d} d`;
-  const cuerpo = [venc ? `${venc} ${venc === 1 ? 'vencido' : 'vencidos'}` : '', prox ? `${prox} por vencer (30 días)` : ''].filter(Boolean).join(' · ') + ': ' + l.slice(0, 3).map(x => `${x.nombre} ${x.cant} u. (${cuando(diasHasta(x.fecha))})`).join(', ') + (l.length > 3 ? ` y ${l.length - 3} más` : '');
-  notificar(adminsActivos().map(u => u.id), { titulo: '📅 Vencimientos · Distribuidora Don Luis', cuerpo: cuerpo.slice(0, 220), tag: 'venc-semanal' }, pool);
+  const cuerpo = (soloSemana ? `Vence${l.length === 1 ? '' : 'n'} esta semana: ` : [venc ? `${venc} ${venc === 1 ? 'vencido' : 'vencidos'}` : '', prox ? `${prox} por vencer (30 días)` : ''].filter(Boolean).join(' · ') + ': ') + l.slice(0, 3).map(x => `${x.nombre} ${x.cant} u. (${cuando(diasHasta(x.fecha))})`).join(', ') + (l.length > 3 ? ` y ${l.length - 3} más` : '');
+  notificar(adminsActivos().map(u => u.id), { titulo: (soloSemana ? '⏰ Vencen esta semana' : '📅 Vencimientos') + ' · Distribuidora Don Luis', cuerpo: cuerpo.slice(0, 220), tag: soloSemana ? 'venc-diario' : 'venc-semanal' }, pool);
   return { enviado: true, n: l.length, vencidos: venc, porVencer: prox, texto: cuerpo };
 }
-async function revisarVencimientos(pool) {   // se llama cada tanto: una vez por semana, desde el lunes a las 9 (hora de Argentina), avisa a los administradores
-  const s = await load(pool), ar = new Date(Date.now() - 3 * 3600e3), dif = (ar.getUTCDay() + 6) % 7, lunes = new Date(ar.getTime() - dif * 864e5).toISOString().slice(0, 10);
-  if (dif === 0 && ar.getUTCHours() < 9) return;   // el lunes antes de las 9 todavía no
-  if (s.vencAviso === lunes) return;   // esta semana ya se avisó (si el servidor estaba apagado el lunes, se avisa al volver)
-  s.vencAviso = lunes; await save(pool);
-  await avisarVencimientos(pool);
+async function revisarVencimientos(pool) {   // una vez por día, desde las 9 (hora de Argentina): el primer día que hay algo, aviso completo; después uno completo por semana, y todos los días si algo vence en los próximos 7 días
+  const s = await load(pool), ar = new Date(Date.now() - 3 * 3600e3), hoy = hoyAR();
+  if (ar.getUTCHours() < 9 || s.vencDia === hoy) return;   // antes de las 9 todavía no; hoy ya se revisó
+  const act = (s.vencimientos || []).filter(x => x.estado === 'activo'), dias = act.map(x => diasHasta(x.fecha));
+  if (!dias.some(d => d <= 30)) return;   // no hay nada: no se toca la base
+  const semanal = !s.vencSemanal || Math.round((Date.parse(hoy + 'T12:00:00Z') - Date.parse(s.vencSemanal + 'T12:00:00Z')) / 864e5) >= 7;
+  if (!semanal && !dias.some(d => d >= 0 && d <= 7)) return;
+  s.vencDia = hoy; if (semanal) s.vencSemanal = hoy;
+  s.vencPop = { dia: hoy, tipo: semanal ? 'semanal' : 'diario' };   // la app del administrador muestra una ventanita una vez por cada aviso
+  await save(pool);
+  await avisarVencimientos(pool, !semanal);
 }
 module.exports = async function (req, res, url, body, send, pool, secret) {
   const s = await load(pool);
@@ -700,7 +706,7 @@ module.exports = async function (req, res, url, body, send, pool, secret) {
       };
       if (req.method === 'GET' && !id) {
         const act = s.vencimientos.filter(x => x.estado === 'activo').sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id), res_ = s.vencimientos.filter(x => x.estado !== 'activo').sort((a, b) => String(b.resueltoEn).localeCompare(String(a.resueltoEn))).slice(0, 100);
-        return send(res, 200, { hoy: hoyAR(), vencimientos: [...act, ...res_] });
+        return send(res, 200, { hoy: hoyAR(), vencimientos: [...act, ...res_], aviso: admin ? (s.vencPop || null) : null });
       }
       if (req.method === 'POST' && !id) {
         const b = await body(req, 1e5), p = s.productos.find(x => x.id === Number(b.pid) && !x.borrado); if (!p) throw { code: 400, msg: 'Elegí el producto' };

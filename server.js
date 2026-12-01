@@ -57,5 +57,9 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: 'Error interno' });
   }
 }).listen(E.PORT || 3000);
-setTimeout(() => pedidos.revisarVencimientos(pool).catch(e => console.error('Vencimientos:', e.message)), 20000);   // aviso semanal de vencimientos a los administradores
-setInterval(() => pedidos.revisarVencimientos(pool).catch(e => console.error('Vencimientos:', e.message)), 15 * 60 * 1000);
+const revVenc = () => pedidos.revisarVencimientos(pool).catch(e => console.error('Vencimientos:', e.message));
+setTimeout(revVenc, 20000);   // al arrancar: si hoy ya pasaron las 9 y todavía no se revisó
+(function programarVenc() {   // y después una sola vez por día, a las 9:00 de Argentina (12:00 UTC): sin revisar cada pocos minutos
+  const n = new Date(), t = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), 12, 0, 30);
+  setTimeout(() => { revVenc(); programarVenc(); }, (t > n.getTime() ? t : t + 864e5) - n.getTime());
+})();

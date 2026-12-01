@@ -420,7 +420,7 @@ function render() {
   $('#app').innerHTML = `<header>${!tab && (!esStock() || view === 'stocknuevo' || view === 'venc') ? '<button data-act="atras">←</button>' : '<img class="marca" src="/logo-marca.png" alt="">'}<h1>${TITULOS[view]}</h1>${esStock() ? '<button class="campana" data-act="salir" aria-label="Cerrar sesión" title="Cerrar sesión">🚪</button>' : campana()}<span class="quien" title="Usuario con sesión iniciada">👤 ${esc(user.nombre)}<small> · ${user.rol === 'admin' ? 'Admin' : esStock() ? 'Stock' : 'Vendedor'}</small></span></header><div id="estado" class="estado" hidden></div><main id="main"></main>${!esStock() && (tab || desk) ? `<nav class="tabs">${[['menu', '🏠', 'Inicio'], ['pedidos', '📋', 'Pedidos'], ['clientes', '👤', 'Clientes'], ...(desk && esAdmin() ? [['seguimiento', '📈', 'Seguimiento']] : []), ['precios', '📦', 'Listado'], ...(desk && esAdmin() ? [['stock', '🗃️', 'Stock']] : []), ...(desk ? [['promos', '🏷️', 'Promociones'], ['novedades', '📣', 'Novedades' + (nNuevas() ? ' (' + nNuevas() + ')' : '')]] : []), ['faltantes', '⛔', 'Faltantes'], ...(desk && esAdmin() ? [['proveedores', '🏭', 'Proveedores']] : []), ...(desk ? [] : [['config', '⚙️', 'Config']])].map(([v, i, t]) => `<button data-tab="${v}" class="${view === v || (v === 'stock' && (view === 'stocknuevo' || view === 'stockctl')) || (v === 'proveedores' && (view === 'proveedor' || view === 'pedprov' || view === 'pedhist')) ? 'on' : ''}"><span>${i}</span>${t}</button>`).join('')}${desk ? `<div class="abajo">${esAdmin() ? `<button data-go="manual" class="${view === 'manual' ? 'on' : ''}"><span>📖</span>Manual de uso</button>` : ''}<button data-tab="config" class="${view === 'config' ? 'on' : ''}"><span>⚙️</span>Configuración</button><button data-act="salir"><span>🚪</span>Cerrar sesión</button></div>` : ''}</nav>` : ''}`;
   estado();
   ({ menu: vMenu, pedido: vPedido, pedidos: vPedidos, clientes: vClientes, importarc: vImportarC, cliente: vCliente, elegir: vElegir, productos: vProductos, usuarios: vUsuarios, usuario: vUsuario, importar: vImportar, config: vConfig, promos: vPromos, precios: vPrecios, faltantes: vFaltantes, manual: vManual, cambios: vCambios, novedades: vNovedades, hoja: vHoja, proveedores: vProveedores, proveedor: vProveedores, pedprov: vPedProv, pedhist: vPedHist, seguimiento: vSeguimiento, venc: vVenc, comisiones: vComisiones, comision: vComision, avisos: vAvisos, stock: vStock, stocknuevo: vStockNuevo, stockctl: vStockCtl })[view]();
-  avisoNovedades();
+  avisoNovedades(); avisoVenc();
 }
 function login() {
   document.body.classList.remove('hay-tabs'); document.body.classList.add('login-pg');
@@ -864,7 +864,7 @@ function editarVenc(x, alTerminar) {   // cargar o editar un vencimiento
   if (!x) { $('#vnQ').oninput = pintar; pintar(); }
   todo();
   el.addEventListener('click', async e => {
-    const p = e.target.closest('[data-vp]'); if (p) { pid = +p.dataset.vp; pintar(); return todo(); }
+    const p = e.target.closest('[data-vp]'); if (p) { pid = +p.dataset.vp; $('#vnQ').value = ''; pintar(); return todo(); }   // al elegir, la lista queda solo con el producto elegido
     if (e.target.closest('#vnTodo')) { $('#vnC').value = $('#vnTodo').dataset.n; return; }
     if (e.target.closest('#vnCalc')) { const pr = prod(); if (!pr) return toast('Elegí el producto'); return calculadoraStock(pr, $('#vnC').value, v => { $('#vnC').value = String(v); }); }
     const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (!b) return;
@@ -1138,6 +1138,19 @@ function vNovedades() {
       ${a ? `<p class="mut" style="margin:0 0 8px">${dest.length ? `Leída por ${leyeron.length} de ${dest.length}${faltan.length ? ' · Falta: ' + esc(faltan.map(u => u.nombre).join(', ')) : ' ✓'}` : ''}</p><div class="row" style="border:0;padding:0;gap:8px"><button class="btn sec" data-ned="${n.id}">Editar</button><button class="btn bad" data-ndel="${n.id}" style="width:auto;padding:0 16px">Eliminar</button></div>` : ''}</div>`;
   }).join('') : vacio(a ? 'Todavía no enviaste novedades' : 'No hay novedades'));
   if (!a) pushEstado().then(e => { const b = $('#pushAviso'); if (b && e.ok && !e.activa && e.permiso !== 'denied') { b.hidden = false; b.innerHTML = '<b>🔔 Activá las notificaciones</b><p class="mut" style="margin:4px 0 8px">Así te enteramos de las novedades al instante, aunque la app esté cerrada.</p><button class="btn" data-act="pushOn">Activar notificaciones</button>'; } });
+}
+let vencPopVisto = false;
+function avisoVenc() {   // administrador: ventanita con lo que vence, una vez por cada aviso del servidor (semanal, o diario la última semana)
+  if (!token || !esAdmin() || vencPopVisto || $('#dlgVenc')) return;
+  vencPopVisto = true;
+  api('GET', 'p/vencimientos').then(r => {
+    const av = r.aviso; if (!av || lsGet('pd_venc_pop', '') === av.dia + av.tipo) return;
+    vencHoy = r.hoy;
+    const l = r.vencimientos.filter(x => x.estado === 'activo' && (av.tipo === 'semanal' ? vencDias(x.fecha) <= 30 : vencDias(x.fecha) >= 0 && vencDias(x.fecha) <= 7)); if (!l.length) return;
+    const el = dlgProv(`<p style="font-size:19px;margin:0 0 4px"><b>📅 ${av.tipo === 'semanal' ? 'Vencimientos' : '⏰ Vencen esta semana'}</b></p><p class="mut" style="margin:0 0 10px">${l.length} ${l.length === 1 ? 'producto' : 'productos'}${av.tipo === 'semanal' ? ' vencido o por vencer en 30 días' : ''}</p><div style="flex:1 1 auto;min-height:0;overflow:auto">${l.map(x => { const d = vencDias(x.fecha); return `<div class="card" style="margin:0 0 8px;border-left:6px solid ${vencColor(d)}"><b>${esc(x.nombre)}</b> · ${x.cant} u.<br><span style="font-weight:700;color:${d < 0 ? 'var(--bad)' : d <= 15 ? '#ea580c' : '#ca8a04'}">${vencTxt(d)}</span> <span class="mut">· ${esc(fechaLarga(x.fecha))}</span></div>`; }).join('')}</div><button class="btn" data-r="1" style="margin-top:8px;flex:none">Ver vencimientos</button><button class="btn sec" data-r="0" style="margin-top:8px;flex:none">Cerrar</button>`, true);
+    el.id = 'dlgVenc';
+    el.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (!b) return; lsSet('pd_venc_pop', av.dia + av.tipo); el.remove(); if (b.dataset.r === '1') go('venc'); });
+  }).catch(() => { vencPopVisto = false; });
 }
 function avisoNovedades() {   // vendedor: cada novedad sin leer sale en una ventanita que solo se cierra con «Leído»
   if (!token || esAdmin() || esStock() || $('#dlgNov')) return;
