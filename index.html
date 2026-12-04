@@ -2075,7 +2075,7 @@ function enlazarStock(pintar, total) {   // el botón alterna el filtro y vuelve
   b.onclick = () => { fStock = !fStock; b.className = 'btn' + (fStock ? '' : ' sec'); b.textContent = `📦 Trabajan con stock (${total()})${fStock ? ' ✓' : ''}`; pintar(); };
 }
 function vPrecios() {
-  $('#main').innerHTML = `${esAdmin() ? '<div class="row" style="border:0;padding:0 0 10px;gap:10px"><button class="btn" data-go="importar">📥 Importar lista de precios (PDF o Excel)</button><button class="btn sec" data-act="nuevoProd">+ Cargar un producto</button></div>' : ''}<button class="btn ${esAdmin() ? 'sec' : ''}" data-act="pdf" style="margin-bottom:10px">📄 Exportar lista de precios (PDF)</button>` + botonStock(productos.filter(p => !faltante(p) && p.usaStock).length) + buscador();
+  $('#main').innerHTML = `${esAdmin() ? '<div class="row" style="border:0;padding:0 0 10px;gap:10px"><button class="btn" data-go="importar">📥 Importar lista de precios (PDF o Excel)</button><button class="btn sec" data-act="nuevoProd">+ Cargar un producto</button></div>' : ''}<button class="btn ${esAdmin() ? 'sec' : ''}" data-act="pdf" style="margin-bottom:10px">📲 Enviar lista de precios por WhatsApp</button>` + botonStock(productos.filter(p => !faltante(p) && p.usaStock).length) + buscador();
   const pintar = () => {
     const l = filtrar(productos).filter(p => !faltante(p) && (!fStock || !esAdmin() || p.usaStock));   // los productos en 0 o desactivados están en Faltantes
     $('#lista').innerHTML = l.length ? `<div class="card cols2">${l.map(p => `<div class="row ${p.activo ? '' : 'off'}" ${esAdmin() ? `data-precio="${p.id}"` : ''}><div class="nm"><b>${esc(p.nombre)}</b><span class="mut">${esc(p.codigo)} · unidad de venta ${multiploDe(p)}${p.usaStock ? ' · stock ' + (p.stock || 0) : ''}${p.activo ? '' : ' · inactivo'}</span></div>${p.promo ? '<span class="tag promo">PROMO</span>' : ''}${precioHtml(p)}</div>`).join('')}</div>` : vacio('Sin resultados');
@@ -2098,10 +2098,10 @@ const esDeProv = (p, pats) => { const n = norm(p.proveedor || ''); return !!n &&
 async function exportarPdf() {
   if (!window.jspdf) return toast('No cargó el generador de PDF (revisá la conexión)');
   if (productos.some(p => p.proveedor)) {   // se elige de qué proveedores exportar (el proveedor no sale en el PDF, solo filtra)
-    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>Exportar lista de precios</b></p><p class="mut" style="margin:0 0 10px">Elegí qué lista querés exportar.</p>
+    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>Enviar lista de precios</b></p><p class="mut" style="margin:0 0 10px">Elegí qué lista querés enviar.</p>
       <label style="display:flex;gap:10px;align-items:center;margin:0 0 6px;font-weight:700"><input type="checkbox" id="pdfTodos" checked style="width:22px;min-height:22px;height:22px;margin:0">Todos<span class="mut" style="margin-left:auto;font-weight:400">${productos.length}</span></label>
       <div>${PROV_PDF.map(([n, pats], i) => `<label style="display:flex;gap:10px;align-items:center;margin:0;padding:8px 0;border-top:1px solid var(--bd)"><input type="checkbox" data-pp="${i}" style="width:22px;min-height:22px;height:22px;margin:0"><span style="flex:1 1 0">${n}</span><span class="mut">${productos.filter(p => esDeProv(p, pats)).length}</span></label>`).join('')}</div>
-      <div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Exportar</button></div>`);
+      <div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Continuar</button></div>`);
     const marcas = () => [...el.querySelectorAll('[data-pp]')];
     el.addEventListener('change', e => {   // «Todos» y los proveedores se excluyen entre sí
       if (e.target.id === 'pdfTodos') { if (e.target.checked) marcas().forEach(i => i.checked = false); else if (!marcas().some(i => i.checked)) e.target.checked = true; }
@@ -2153,7 +2153,19 @@ async function generarPdf(lista, nombreProv = '') {
     },
   });
   const f = new Date(), fecha = [f.getDate(), f.getMonth() + 1, f.getFullYear()].map((n, i) => String(n).padStart(i < 2 ? 2 : 4, '0')).join('.');   // nombre del archivo en mayúsculas, sin guiones: LISTA DE PRECIOS GAONA 24.10.2026
-  doc.save(('LISTA DE PRECIOS ' + (nombreProv ? nombreProv + ' ' : '') + fecha).toUpperCase() + '.pdf');
+  enviarPdfWhatsApp(doc.output('blob'), ('LISTA DE PRECIOS ' + (nombreProv ? nombreProv + ' ' : '') + fecha).toUpperCase() + '.pdf', hoy);
+}
+function enviarPdfWhatsApp(blob, nombre, hoy) {   // el PDF ya está armado: un toque lo manda por WhatsApp (el celular abre «Compartir» con el archivo adjunto); en la computadora se descarga y se abre WhatsApp para adjuntarlo
+  const texto = `Lista de precios actualizada (${hoy}) - Distribuidora Don Luis. Sujeta a cambios sin previo aviso.`, archivo = new File([blob], nombre, { type: 'application/pdf' });
+  const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>📄 Lista lista para enviar</b></p><p class="mut" style="margin:0 0 12px;word-break:break-word">${esc(nombre)} · ${Math.max(1, Math.round(blob.size / 1024))} KB</p><button class="btn" data-r="1" style="background:#25d366;border-color:#25d366;color:#fff;min-height:54px;font-size:18px">📲 Enviar por WhatsApp</button><button class="btn sec" data-r="0" style="margin-top:10px">Cancelar</button>`);
+  el.addEventListener('click', async e => {
+    const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (!b) return;
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo], title: 'Lista de precios', text: texto }); el.remove(); return; }   // el celular elige WhatsApp y el contacto con el PDF adjunto
+    } catch (er) { if (er && er.name === 'AbortError') return; }   // lo cerró sin enviar: queda la ventana para reintentar
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);   // sin «Compartir» (computadora): se descarga el PDF y se abre WhatsApp para adjuntarlo
+    window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener'); toast('PDF descargado: adjuntalo en el chat de WhatsApp'); el.remove();
+  });
 }
 
 /* ---------- usuarios (admin) ---------- */
