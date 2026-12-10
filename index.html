@@ -1592,11 +1592,11 @@ function vSeguimiento() {   // todos los clientes ordenados por fecha de la últ
   const porNombre = (a, b) => nombreC(a.c).localeCompare(nombreC(b.c), 'es');
   const con = todos.filter(x => x.dia).sort((a, b) => (sgAsc ? 1 : -1) * a.dia.localeCompare(b.dia) || porNombre(a, b)), sin = todos.filter(x => !x.dia).sort(porNombre);
   const vendDe = c => usuarios.find(u => u.id === c.vendedorId);
-  const fila = ({ c, dia, meses }) => { const n = nivelDe(meses), u = !sgV && vendDe(c); return `<div class="sgf" data-editcli="${c.id}"${n ? ` style="background:${n[2]}"` : ''}><span class="sgn">${esc(nombreC(c))}${c.codigo ? ` <span class="mut">${esc(c.codigo)}</span>` : ''}${u ? `<br><span style="font-weight:400;font-size:12px">${vendCol(u.nombre)}</span>` : ''}</span><span class="sgd"${n ? ` style="color:${n[3]};font-weight:700"` : ''}>${dia ? fechaCorta(dia) : '—'}</span><b class="sgm">${dia ? tiempoDesde(dia) : 'sin compras'}</b></div>`; };
-  sgVend = sgV ? vs.find(u => String(u.id) === String(sgV)) : { nombre: 'Todos los vendedores' }; sgLista = con;
+  const fila = ({ c, dia, meses }) => { const n = dia ? nivelDe(meses) : NIVELES[0], u = !sgV && vendDe(c); return `<div class="sgf" data-editcli="${c.id}"${n ? ` style="background:${n[2]}"` : ''}><span class="sgn">${esc(nombreC(c))}${c.codigo ? ` <span class="mut">${esc(c.codigo)}</span>` : ''}${u ? `<br><span style="font-weight:400;font-size:12px">${vendCol(u.nombre)}</span>` : ''}</span><span class="sgd"${n ? ` style="color:${n[3]};font-weight:700"` : ''}>${dia ? fechaCorta(dia) : '—'}</span><b class="sgm">${dia ? tiempoDesde(dia) : 'sin compras'}</b></div>`; };
+  sgVend = sgV ? vs.find(u => String(u.id) === String(sgV)) : { nombre: 'Todos los vendedores' }; sgLista = [...con, ...sin];   // copiar y exportar llevan todos: los que compraron y, al final, los sin compras
   const titulo = (t, n) => `<div style="margin-top:12px;padding:6px 2px;border-bottom:2px solid var(--bd)"><b>${t}</b> <span class="mut">· <b>${n}</b> ${n === 1 ? 'cliente' : 'clientes'}</span></div>`;
   $('#main').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><select id="sgSel" style="flex:1 1 0;min-width:0;padding:10px;min-height:46px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx)"><option value="">Todos los vendedores</option>${vs.map(u => `<option value="${u.id}" ${String(u.id) === String(sgV) ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select><button class="btn sec" data-sgact="orden" style="flex:none;width:auto;min-height:46px;padding:0 12px;font-size:14px" title="Cambiar el orden">${sgAsc ? '↑ Más antigua primero' : '↓ Más reciente primero'}</button></div>`
-    + (con.length ? `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sec" data-sgact="copiar" style="min-height:40px;font-size:14px">📋 Copiar lista</button><button class="btn sec" data-sgact="pdf" style="min-height:40px;font-size:14px">📄 Exportar lista</button></div>` : '')
+    + (con.length || sin.length ? `<div style="display:flex;gap:8px;margin-top:8px"><button class="btn sec" data-sgact="copiar" style="min-height:40px;font-size:14px">📋 Copiar lista</button><button class="btn sec" data-sgact="pdf" style="min-height:40px;font-size:14px">📄 Exportar lista</button></div>` : '')
     + (con.length ? titulo('📅 Por fecha de la última compra', con.length) + `<div class="card" style="margin-top:6px;padding:2px 10px">${con.map(fila).join('')}</div>` : '')
     + (sin.length ? titulo('Sin compras registradas', sin.length) + `<div class="card" style="margin-top:6px;padding:2px 10px">${sin.map(fila).join('')}</div>` : '')
     + (!con.length && !sin.length ? vacio('No hay clientes') : !con.length ? '<p class="mut" style="margin:10px 2px">Todavía no hay compras registradas: el seguimiento se arma con los pedidos que se vayan cargando.</p>' : '');
@@ -1647,7 +1647,7 @@ function vComision() {
   $('#cmD').onchange = () => f('D'); $('#cmH').onchange = () => f('H');
 }
 let sgGrupos = [];
-const lineasSeguimiento = l => l.map(({ c, dia }) => `${nombreC(c)}${c.codigo ? ' (' + c.codigo + ')' : ''} - ${fechaCorta(dia)} - ${tiempoDesde(dia)}`);
+const lineasSeguimiento = l => l.map(({ c, dia }) => `${nombreC(c)}${c.codigo ? ' (' + c.codigo + ')' : ''} - ${dia ? fechaCorta(dia) + ' - ' + tiempoDesde(dia) : 'sin compras'}`);
 async function copiarSeguimiento(v, l) {
   const txt = `Seguimiento de clientes - ${v.nombre} (${new Date().toLocaleDateString('es-AR')})\n\n` + lineasSeguimiento(l).join('\n');
   try { await navigator.clipboard.writeText(txt); } catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch {} ta.remove(); }
@@ -1665,7 +1665,7 @@ async function pdfSeguimiento(v, l) {
   doc.setFontSize(12); doc.text('Seguimiento de clientes - ' + v.nombre, 40, 26); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text(hoyTxt, 196, 14, { align: 'right' });
   doc.autoTable({
     startY: 36, head: [todos ? ['Cliente', 'Código', 'Vendedor', 'Última compra', 'Hace'] : ['Cliente', 'Código', 'Última compra', 'Hace']],
-    body: l.map(({ c, dia }) => todos ? [nombreC(c), c.codigo || '', (usuarios.find(u => u.id === c.vendedorId) || {}).nombre || '', fechaCorta(dia), tiempoDesde(dia)] : [nombreC(c), c.codigo || '', fechaCorta(dia), tiempoDesde(dia)]),
+    body: l.map(({ c, dia }) => todos ? [nombreC(c), c.codigo || '', (usuarios.find(u => u.id === c.vendedorId) || {}).nombre || '', dia ? fechaCorta(dia) : '—', dia ? tiempoDesde(dia) : 'Sin compras'] : [nombreC(c), c.codigo || '', dia ? fechaCorta(dia) : '—', dia ? tiempoDesde(dia) : 'Sin compras']),
     headStyles: { fillColor: [15, 118, 110] }, styles: { fontSize: 10 }, columnStyles: { [todos ? 4 : 3]: { halign: 'right' } },
     didParseCell: h => { if (h.section === 'head' && h.column.index === (todos ? 4 : 3)) h.cell.styles.halign = 'right'; },
   });
