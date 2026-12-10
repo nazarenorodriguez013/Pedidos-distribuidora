@@ -362,6 +362,7 @@ function restaurarNav() {
   if (NAV_VISTAS_CON_DATOS[v] && !NAV_VISTAS_CON_DATOS[v]()) return false;
   clienteVolver = n.clienteVolver || clienteVolver;
   ({ vend, fdia, fturno, festado } = { ...{ vend, fdia, fturno, festado }, ...(n.filtros || {}) });
+  if (fdia && n.pila.some(x => x === 'pedidos' || x === 'pedido' || x === 'hoja')) fdiaInit = true;   // al recargar se mantiene el día que se estaba mirando (no vuelve a hoy)
   pila = []; view = v;
   for (const x of n.pila) { pila.push(x); try { history.pushState({ v: x, d: pila.length - 1 }, ''); } catch {} }
   render(); guardarNav();
@@ -417,12 +418,12 @@ function render() {
   if (vistaPrev === 'stocknuevo' && view !== 'stocknuevo') { try { localStorage.removeItem(claveStock()); } catch {} skAsig = null; }   // salir de un control sin guardarlo (atrás o cancelar) descarta lo cargado
   if (esStock() && view !== 'stocknuevo' && view !== 'venc') view = 'stock';   // el usuario de stock no ve otra cosa
   if ((view === 'stock' || view === 'stocknuevo' || view === 'stockctl') && !esAdmin() && !(esStock() && view !== 'stockctl')) view = 'menu';
-  if (view === 'avisos' && vistaPrev !== 'avisos') avDia = '';   // cada vez que se entra a Notificaciones arranca en el día de hoy
+  if (view === 'avisos' && vistaPrev !== 'avisos') { avDia = avDiaPre; avDiaPre = ''; }   // al entrar a Notificaciones arranca en el día elegido en Pedidos (si se tocó la campana desde ahí) o, si no, en hoy
   vistaPrev = view;
   if (!esAdmin() && !(esStock() && view === 'venc') && ['venc','productos','usuarios','usuario','importar','importarc','hoja','manual','cambios','proveedores','proveedor','pedprov','pedhist','seguimiento','comisiones','comision','avisos'].includes(view)) view = 'menu';
   if (view !== 'pedido') document.body.classList.remove('bloq-ped');
   if (view !== 'hoja') hojaEd = null;
-  if (view !== 'pedidos' && view !== 'pedido' && view !== 'hoja') { fdiaInit = false; selMode = false; selPeds = new Set(); }   // al volver a Pedidos desde otra sección arranca en el día de hoy
+  if (view !== 'pedidos' && view !== 'pedido' && view !== 'hoja' && view !== 'avisos') { fdiaInit = false; selMode = false; selPeds = new Set(); }   // al volver a Pedidos desde otra sección arranca en el día de hoy
   const tab = TABS.includes(view), desk = escritorio();
   document.body.classList.toggle('hay-tabs', !esStock() && (desk || tab));
   $('#app').innerHTML = `<header>${!tab && (!esStock() || view === 'stocknuevo' || view === 'venc') ? '<button data-act="atras">←</button>' : '<img class="marca" src="/logo-marca.png" alt="">'}<h1>${TITULOS[view]}</h1>${esStock() ? '<button class="campana" data-act="salir" aria-label="Cerrar sesión" title="Cerrar sesión">🚪</button>' : campana()}<span class="quien" title="Usuario con sesión iniciada">👤 ${esc(user.nombre)}<small> · ${user.rol === 'admin' ? 'Admin' : esStock() ? 'Stock' : 'Vendedor'}</small></span></header><div id="estado" class="estado" hidden></div><main id="main"></main>${!esStock() && (tab || desk) ? `<nav class="tabs">${[['menu', '🏠', 'Inicio'], ['pedidos', '📋', 'Pedidos'], ['clientes', '👤', 'Clientes'], ...(desk && esAdmin() ? [['seguimiento', '📈', 'Seguimiento']] : []), ['precios', '📦', 'Listado'], ...(desk && esAdmin() ? [['stock', '🗃️', 'Stock']] : []), ...(desk ? [['promos', '🏷️', 'Promociones'], ['novedades', '📣', 'Novedades' + (nNuevas() ? ' (' + nNuevas() + ')' : '')]] : []), ['faltantes', '⛔', 'Faltantes'], ...(desk && esAdmin() ? [['proveedores', '🏭', 'Proveedores']] : []), ...(desk ? [] : [['config', '⚙️', 'Config']])].map(([v, i, t]) => `<button data-tab="${v}" class="${view === v || (v === 'stock' && (view === 'stocknuevo' || view === 'stockctl')) || (v === 'proveedores' && (view === 'proveedor' || view === 'pedprov' || view === 'pedhist')) ? 'on' : ''}"><span>${i}</span>${t}</button>`).join('')}${desk ? `<div class="abajo">${esAdmin() ? `<button data-go="manual" class="${view === 'manual' ? 'on' : ''}"><span>📖</span>Manual de uso</button>` : ''}<button data-tab="config" class="${view === 'config' ? 'on' : ''}"><span>⚙️</span>Configuración</button><button data-act="salir"><span>🚪</span>Cerrar sesión</button></div>` : ''}</nav>` : ''}`;
@@ -1116,10 +1117,10 @@ async function eliminarControl(c, alTerminar) {   // elimina un control guardado
   try { await api('DELETE', 'p/controles/' + c.id); toast('Control eliminado'); alTerminar(); } catch (er) { toast(er.message); }
 }
 /* notificaciones del administrador: notas nuevas de los vendedores y pedidos que modificaron después de cargados */
-let avDia = '';   // día de las notas que se muestran en Notificaciones
+let avDia = '', avDiaPre = '';   // avDia: día de las notas que se muestran en Notificaciones; avDiaPre: día con el que se entra (el elegido en Pedidos)
 function vAvisos() {
   if (!avDia) avDia = hoy();
-  const notas = pedidos.filter(p => p.nota && p.dia === avDia).sort((x, y) => (x.turno === 'tarde') - (y.turno === 'tarde') || x.id - y.id), mods = pedidos.filter(hayAgregados);
+  const notas = pedidos.filter(p => p.nota && p.dia === avDia).sort((x, y) => (x.turno === 'tarde') - (y.turno === 'tarde') || x.id - y.id), mods = pedidos.filter(p => hayAgregados(p) && p.dia === avDia);   // lo agregado a un pedido cargado se muestra solo en el día de ese pedido
   const titulo = (t, n) => `<div style="margin-top:12px;padding:6px 2px;border-bottom:2px solid var(--bd)"><b>${t}</b> <span class="mut">· <b>${n}</b></span></div>`;
   const quien = p => `<div style="font-weight:700">${vendCol(p.vendedor)} · ${esc(p.cliente)}${TURNOS[p.turno] ? ` <span class="mut" style="font-weight:400">· ${esc(TURNOS[p.turno])}</span>` : ''}${p.notaNueva ? ' <span class="tag bad">Nueva</span>' : ''}</div>`;
   $('#main').innerHTML = `<div class="row" style="border:0;padding:0 0 4px;gap:8px"><button class="btn sec" id="avPrev" style="width:44px;padding:0;flex:none" aria-label="Día anterior">‹</button><input id="avDia" type="date" value="${avDia}" style="flex:1 1 0;min-width:0"><button class="btn sec" id="avSig" style="width:44px;padding:0;flex:none" aria-label="Día siguiente">›</button></div>
@@ -1133,7 +1134,8 @@ function vAvisos() {
   const ir = d => { if (d) { avDia = d; vAvisos(); } }, mover = n => { const f = new Date((avDia || hoy()) + 'T12:00'); f.setDate(f.getDate() + n); ir(f.toISOString().slice(0, 10)); };
   $('#avPrev').onclick = () => mover(-1); $('#avSig').onclick = () => mover(1); $('#avDia').onchange = e => ir(e.target.value);
 }
-const nAvisos = () => esAdmin() ? pedidos.filter(p => hayAgregados(p) || p.notaNueva).length : nNuevas();   // campanita: vendedor = novedades sin leer; admin = pedidos modificados después de cargados
+const diaAvisos = () => ['pedidos', 'pedido', 'hoja'].includes(view) && fdiaInit && fdia ? fdia : hoy();   // día al que corresponde la campanita: el elegido en Pedidos o, en otras pantallas, hoy
+const nAvisos = () => esAdmin() ? pedidos.filter(p => p.dia === diaAvisos() && (hayAgregados(p) || p.notaNueva)).length : nNuevas();   // campanita: vendedor = novedades sin leer; admin = pedidos modificados después de cargados
 const campana = () => { const n = nAvisos(); return `<button class="campana" data-act="campana" aria-label="Notificaciones${n ? ': ' + n : ''}" title="${esAdmin() ? 'Pedidos modificados y notas nuevas' : 'Novedades'}">🔔${n ? `<b>${n > 9 ? '9+' : n}</b>` : ''}</button>`; };
 const nombreDestino = n => n.para === 'todos' ? 'Todos los vendedores' : ((usuarios.find(u => u.id === n.para) || {}).nombre || 'Un vendedor');
 function vNovedades() {
@@ -1908,12 +1910,12 @@ function vPedidos() {
   repintarPeds = pintar;
   $('#q').oninput = e => { q = e.target.value; pintar(); };
   $('#qp').oninput = e => { qProd = e.target.value; pintar(); };
-  $('#fdia').onchange = e => { fdia = e.target.value; pintar(); };
-  const mover = n => { const d = new Date((fdia || hoy()) + 'T12:00:00'); d.setDate(d.getDate() + n); fdia = d.toISOString().slice(0, 10); $('#fdia').value = fdia; pintar(); };
+  $('#fdia').onchange = e => { fdia = e.target.value; pintar(); guardarNav(); };   // el día elegido queda guardado: al actualizar la página no vuelve a hoy
+  const mover = n => { const d = new Date((fdia || hoy()) + 'T12:00:00'); d.setDate(d.getDate() + n); fdia = d.toISOString().slice(0, 10); $('#fdia').value = fdia; pintar(); guardarNav(); };
   $('#fprev').onclick = () => mover(-1); $('#fsig').onclick = () => mover(1);
-  $('#fturno').onchange = e => { fturno = e.target.value; pintar(); };
+  $('#fturno').onchange = e => { fturno = e.target.value; pintar(); guardarNav(); };
   if ($('#fquitar')) $('#fquitar').onclick = () => { festado = ''; render(); };
-  if (esAdmin()) $('#vend').onchange = e => { vend = e.target.value; pintar(); };
+  if (esAdmin()) $('#vend').onchange = e => { vend = e.target.value; pintar(); guardarNav(); };
   pintar();
   // se pide la lista actualizada (por ejemplo, un pedido que el administrador marcó como cargado)
   api('GET', 'p/pedidos').then(r => { pedidos = r.pedidos; cacheDatos(); if (view === 'pedidos' && !$('#modal')) { pintar(); const ch = $('#festados'); if (ch) vPedidosChips(); } }).catch(() => {});
@@ -2674,7 +2676,7 @@ document.addEventListener('click', async e => {
   else if (d.act === 'guardarPedido') guardarPedido();
   else if (d.modal) cerrarModal();
   else if (d.act === 'nuevoCombo') abrirCombo(null);
-  else if (d.act === 'campana') { if (esAdmin()) { avDia = ''; if (view === 'avisos') { render(); window.scrollTo(0, 0); } else go('avisos'); } else go('novedades'); }   // el administrador ve sus notificaciones en su propia pantalla
+  else if (d.act === 'campana') { if (esAdmin()) { avDia = ''; avDiaPre = ['pedidos', 'pedido', 'hoja'].includes(view) && fdiaInit && fdia ? fdia : ''; if (view === 'avisos') avDia = ''; if (view === 'avisos') { render(); window.scrollTo(0, 0); } else go('avisos'); } else go('novedades'); }   // el administrador ve sus notificaciones en su propia pantalla
   else if (d.act === 'abrirRestaurar') abrirRestaurar();
   else if (d.act === 'restDesdeArchivo') { if (!restDatos) toast('Elegí primero el archivo de la copia'); else restaurar({ origen: 'archivo', datos: restDatos }); }
   else if (d.act === 'restDesdeCopia') { const f = ($('#restCopia') || {}).value; if (!f) toast('Elegí una copia automática'); else restaurar({ origen: 'copia', fecha: f }); }
