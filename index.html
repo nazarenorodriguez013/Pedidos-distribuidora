@@ -1278,7 +1278,9 @@ function cambiosDe(ped) {
 const snapDraft = () => JSON.stringify([Object.entries(draft.items).sort(), draft.nota, draft.dia, draft.turno, draft.clienteId, Object.entries(draft.promos).sort(), Object.entries(draft.combos).sort(), Object.entries(draft.manual || {}).sort()]);
 const hayCambios = () => !!draft.id && draft.snap !== snapDraft();   // el que mira el pedido lo modificó en pantalla
 const etiquetaBoton = () => !draft.id ? 'Guardar pedido' : !esAdmin() ? 'Guardar cambios' : hayCambios() ? 'Guardar cambios' : (draft.estado !== 'cargado' || draft.agregar) ? 'Cargar' : '✓ Cargado';
-function actualizarBoton() { guardarNav(); guardarBorrador(); const b = $('#btnGuardar'); if (b) { b.textContent = etiquetaBoton(); b.disabled = (esAdmin() && draft.id && !hayCambios() && draft.estado === 'cargado' && !draft.agregar) || (!esAdmin() && !!draft.id && !!draft.entrega); } }
+function refrescarEtiqueta() { const b = $('#btnGuardar'); if (b && view === 'pedido') { b.textContent = etiquetaBoton(); b.disabled = (esAdmin() && draft.id && !hayCambios() && draft.estado === 'cargado' && !draft.agregar) || (!esAdmin() && !!draft.id && !!draft.entrega); } }
+function actualizarBoton() { guardarNav(); guardarBorrador(); refrescarEtiqueta(); }
+for (const ev of ['click', 'input', 'change']) document.addEventListener(ev, () => { if (view === 'pedido' && draft && draft.id) setTimeout(refrescarEtiqueta, 0); });   // cualquier cambio en la pantalla (turno, día, cliente, cantidades…) deja el botón diciendo «Guardar cambios» o «Cargar» según corresponda
 function nuevoDraft(ped) {
   if (ped) for (const i of ped.items) if (!productos.some(p => p.id === i.pid)) productos.push({ id: i.pid, codigo: i.codigo, nombre: i.nombre, precio: i.precioLista ?? i.precio, activo: false, multiplo: 1, promo: false, borrado: true });   // producto que ya no está en la lista
   draft = ped ? { id: ped.id, entrega: ped.entrega, notaCredito: ped.notaCredito, orden: ped.items.map(i => i.pid), clienteCodigo: ped.clienteCodigo ?? (clientes.find(c => c.id === ped.clienteId) || {}).codigo, combos: Object.fromEntries(ped.items.filter(i => i.comboId).map(i => [i.comboId, 'si'])), avisadoC: {}, cargadoPor: ped.cargadoPor, armadoEn: ped.armadoEn || ped.creado, creadoPor: ped.creadoPor, agregar: !!ped.agregar, sumar: esAdmin() ? Object.fromEntries((ped.sumar || []).map(x => [x.pid, x.cant])) : {}, cambios: cambiosDe(ped), cargadoItems: ped.cargadoItems || [], estado: ped.estado || 'pendiente', cargada: Object.fromEntries(ped.items.map(i => [i.pid, i.cantCargada ?? i.cant])), promos: Object.fromEntries(ped.items.filter(i => i.promo).map(i => [i.pid, 'si'])), avisado: {}, dia: ped.dia || diaSesion(), turno: ped.turno || '', clienteId: ped.clienteId || null, legacy: !ped.clienteId, cliente: ped.cliente, nota: ped.nota || '', items: Object.fromEntries(ped.items.map(i => [i.pid, i.cant])), orig: Object.fromEntries(ped.items.map(i => [i.pid, i])), manual: Object.fromEntries(ped.items.filter(i => i.manual).map(i => [i.pid, i.precio])) }
@@ -1584,6 +1586,12 @@ function tiempoDesde(dia) {   // «5 meses y 12 días»
 }
 const NIVELES = [[2, 'rojo', 'rgba(220,38,38,.17)', '#dc2626', '🔴 más de 2 meses'], [1, 'amarillo', 'rgba(250,204,21,.30)', '#a16207', '🟡 entre 1 y 2 meses']];   // más de 2 meses: rojo resaltado; entre 1 y 2 meses: amarillo resaltado
 const nivelDe = m => NIVELES.find(n => m >= n[0]);
+function comprasCliente(id) {   // al tocar un cliente en Seguimiento: solo la lista de sus compras (fecha e importe)
+  const c = clientes.find(x => x.id === id); if (!c) return;
+  const l = pedidos.filter(p => p.clienteId === id && p.dia && !(p.entrega && p.entrega.estado === 'rechazado')).sort((a, b) => b.dia.localeCompare(a.dia) || b.id - a.id);
+  const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px;flex:none"><b>${esc(nombreC(c))}</b></p><p class="mut" style="margin:0 0 8px;flex:none">${l.length} ${l.length === 1 ? 'compra' : 'compras'}</p><div class="card" style="padding:2px 12px;margin:0;flex:1 1 auto;min-height:0;overflow:auto">${l.length ? l.map(p => `<div class="row" style="border-color:var(--bd)"><div class="nm"><b>${esc(fechaLarga(p.dia))}</b>${p.notaCredito && p.notaCredito.monto ? `<span class="mut">Nota de crédito −${money(p.notaCredito.monto)}</span>` : ''}</div><b style="flex:none">${money(p.total)}</b></div>`).join('') : '<p class="mut" style="margin:12px 0">Todavía no hay compras registradas.</p>'}</div><button class="btn sec" data-r="0" style="margin-top:12px;flex:none">Cerrar</button>`, true);
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-r]')) el.remove(); });
+}
 let sgV = '', sgAsc = true, sgVend = { nombre: 'Todos los vendedores' }, sgLista = [];
 function vSeguimiento() {   // todos los clientes ordenados por fecha de la última compra, con filtro por vendedor y orden ascendente o descendente
   const ult = ultimasCompras(), vs = usuarios.filter(u => u.rol === 'vendedor' && clientes.some(c => c.vendedorId === u.id)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
@@ -1592,7 +1600,7 @@ function vSeguimiento() {   // todos los clientes ordenados por fecha de la últ
   const porNombre = (a, b) => nombreC(a.c).localeCompare(nombreC(b.c), 'es');
   const con = todos.filter(x => x.dia).sort((a, b) => (sgAsc ? 1 : -1) * a.dia.localeCompare(b.dia) || porNombre(a, b)), sin = todos.filter(x => !x.dia).sort(porNombre);
   const vendDe = c => usuarios.find(u => u.id === c.vendedorId);
-  const fila = ({ c, dia, meses }) => { const n = dia ? nivelDe(meses) : NIVELES[0], u = !sgV && vendDe(c); return `<div class="sgf" data-editcli="${c.id}"${n ? ` style="background:${n[2]}"` : ''}><span class="sgn">${esc(nombreC(c))}${c.codigo ? ` <span class="mut">${esc(c.codigo)}</span>` : ''}${u ? `<br><span style="font-weight:400;font-size:12px">${vendCol(u.nombre)}</span>` : ''}</span><span class="sgd"${n ? ` style="color:${n[3]};font-weight:700"` : ''}>${dia ? fechaCorta(dia) : '—'}</span><b class="sgm">${dia ? tiempoDesde(dia) : 'sin compras'}</b></div>`; };
+  const fila = ({ c, dia, meses }) => { const n = dia ? nivelDe(meses) : NIVELES[0], u = !sgV && vendDe(c); return `<div class="sgf" data-sgcli="${c.id}"${n ? ` style="background:${n[2]}"` : ''}><span class="sgn">${esc(nombreC(c))}${c.codigo ? ` <span class="mut">${esc(c.codigo)}</span>` : ''}${u ? `<br><span style="font-weight:400;font-size:12px">${vendCol(u.nombre)}</span>` : ''}</span><span class="sgd"${n ? ` style="color:${n[3]};font-weight:700"` : ''}>${dia ? fechaCorta(dia) : '—'}</span><b class="sgm">${dia ? tiempoDesde(dia) : 'sin compras'}</b></div>`; };
   sgVend = sgV ? vs.find(u => String(u.id) === String(sgV)) : { nombre: 'Todos los vendedores' }; sgLista = [...con, ...sin];   // copiar y exportar llevan todos: los que compraron y, al final, los sin compras
   const titulo = (t, n) => `<div style="margin-top:12px;padding:6px 2px;border-bottom:2px solid var(--bd)"><b>${t}</b> <span class="mut">· <b>${n}</b> ${n === 1 ? 'cliente' : 'clientes'}</span></div>`;
   $('#main').innerHTML = `<div style="display:flex;gap:8px;align-items:center"><select id="sgSel" style="flex:1 1 0;min-width:0;padding:10px;min-height:46px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx)"><option value="">Todos los vendedores</option>${vs.map(u => `<option value="${u.id}" ${String(u.id) === String(sgV) ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select><button class="btn sec" data-sgact="orden" style="flex:none;width:auto;min-height:46px;padding:0 12px;font-size:14px" title="Cambiar el orden">${sgAsc ? '↑ Más antigua primero' : '↓ Más reciente primero'}</button></div>`
@@ -1602,6 +1610,7 @@ function vSeguimiento() {   // todos los clientes ordenados por fecha de la últ
     + (!con.length && !sin.length ? vacio('No hay clientes') : !con.length ? '<p class="mut" style="margin:10px 2px">Todavía no hay compras registradas: el seguimiento se arma con los pedidos que se vayan cargando.</p>' : '');
   $('#sgSel').onchange = e => { sgV = e.target.value; vSeguimiento(); };
   $('#main').onclick = e => {
+    const r = e.target.closest('[data-sgcli]'); if (r) return comprasCliente(+r.dataset.sgcli);
     const b = e.target.closest('[data-sgact]'); if (!b) return;
     if (b.dataset.sgact === 'orden') { sgAsc = !sgAsc; return vSeguimiento(); }
     if (b.dataset.sgact === 'copiar') copiarSeguimiento(sgVend, sgLista); else pdfSeguimiento(sgVend, sgLista);
@@ -2081,7 +2090,7 @@ function enlazarStock(pintar, total) {   // el botón alterna el filtro y vuelve
   b.onclick = () => { fStock = !fStock; b.className = 'btn' + (fStock ? '' : ' sec'); b.textContent = `📦 Trabajan con stock (${total()})${fStock ? ' ✓' : ''}`; pintar(); };
 }
 function vPrecios() {
-  $('#main').innerHTML = `${esAdmin() ? '<div class="row" style="border:0;padding:0 0 10px;gap:10px"><button class="btn" data-go="importar">📥 Importar lista de precios (PDF o Excel)</button><button class="btn sec" data-act="nuevoProd">+ Cargar un producto</button></div>' : ''}<button class="btn ${esAdmin() ? 'sec' : ''}" data-act="pdf" style="margin-bottom:10px">📲 Enviar lista de precios por WhatsApp</button>` + botonStock(productos.filter(p => !faltante(p) && p.usaStock).length) + buscador();
+  $('#main').innerHTML = `${esAdmin() ? '<div class="row" style="border:0;padding:0 0 10px;gap:10px"><button class="btn" data-go="importar">📥 Importar lista de precios (PDF o Excel)</button><button class="btn sec" data-act="nuevoProd">+ Cargar un producto</button></div>' : ''}<div class="row" style="border:0;padding:0 0 10px;gap:10px"><button class="btn ${esAdmin() ? 'sec' : ''}" data-act="pdf">📄 Exportar PDF</button><button class="btn ${esAdmin() ? 'sec' : ''}" data-act="pdfwa">📲 Enviar por WhatsApp</button></div>` + botonStock(productos.filter(p => !faltante(p) && p.usaStock).length) + buscador();
   const pintar = () => {
     const l = filtrar(productos).filter(p => !faltante(p) && (!fStock || !esAdmin() || p.usaStock));   // los productos en 0 o desactivados están en Faltantes
     $('#lista').innerHTML = l.length ? `<div class="card cols2">${l.map(p => `<div class="row ${p.activo ? '' : 'off'}" ${esAdmin() ? `data-precio="${p.id}"` : ''}><div class="nm"><b>${esc(p.nombre)}</b><span class="mut">${esc(p.codigo)} · unidad de venta ${multiploDe(p)}${p.usaStock ? ' · stock ' + (p.stock || 0) : ''}${p.activo ? '' : ' · inactivo'}</span></div>${p.promo ? '<span class="tag promo">PROMO</span>' : ''}${precioHtml(p)}</div>`).join('')}</div>` : vacio('Sin resultados');
@@ -2101,13 +2110,13 @@ function vFaltantes() {
 /* proveedores que se ofrecen al exportar, con el nombre tal como figura en el Excel (Gaona figura como «Pilares Compañía Alimenticia S.A.»); no importan mayúsculas ni tildes */
 const PROV_PDF = [['La Virginia', ['la virginia s.a']], ['Riggio', ['comercial riggio']], ['Gaona', ['pilares compania alimenticia']], ['Buraglia', ['buraglia iginio']]];
 const esDeProv = (p, pats) => { const n = norm(p.proveedor || ''); return !!n && pats.some(w => n.includes(w)); };
-async function exportarPdf() {
+async function exportarPdf(modo) {   // modo 'whatsapp': arma el PDF y lo manda por WhatsApp; sin modo: lo descarga
   if (!window.jspdf) return toast('No cargó el generador de PDF (revisá la conexión)');
   if (productos.some(p => p.proveedor)) {   // se elige de qué proveedores exportar (el proveedor no sale en el PDF, solo filtra)
-    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>Enviar lista de precios</b></p><p class="mut" style="margin:0 0 10px">Elegí qué lista querés enviar.</p>
+    const el = dlgProv(`<p style="font-size:18px;margin:0 0 4px"><b>${modo === 'whatsapp' ? 'Enviar lista de precios' : 'Exportar lista de precios'}</b></p><p class="mut" style="margin:0 0 10px">Elegí qué lista querés ${modo === 'whatsapp' ? 'enviar' : 'exportar'}.</p>
       <label style="display:flex;gap:10px;align-items:center;margin:0 0 6px;font-weight:700"><input type="checkbox" id="pdfTodos" checked style="width:22px;min-height:22px;height:22px;margin:0">Todos<span class="mut" style="margin-left:auto;font-weight:400">${productos.length}</span></label>
       <div>${PROV_PDF.map(([n, pats], i) => `<label style="display:flex;gap:10px;align-items:center;margin:0;padding:8px 0;border-top:1px solid var(--bd)"><input type="checkbox" data-pp="${i}" style="width:22px;min-height:22px;height:22px;margin:0"><span style="flex:1 1 0">${n}</span><span class="mut">${productos.filter(p => esDeProv(p, pats)).length}</span></label>`).join('')}</div>
-      <div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">Continuar</button></div>`);
+      <div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" data-r="0" style="flex:1">Cancelar</button><button class="btn" data-r="1" style="flex:1">${modo === 'whatsapp' ? 'Continuar' : 'Exportar'}</button></div>`);
     const marcas = () => [...el.querySelectorAll('[data-pp]')];
     el.addEventListener('change', e => {   // «Todos» y los proveedores se excluyen entre sí
       if (e.target.id === 'pdfTodos') { if (e.target.checked) marcas().forEach(i => i.checked = false); else if (!marcas().some(i => i.checked)) e.target.checked = true; }
@@ -2116,13 +2125,13 @@ async function exportarPdf() {
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-r]'); if (e.target === el || (b && b.dataset.r === '0')) return el.remove(); if (!b) return;
       const idx = marcas().filter(i => i.checked).map(i => +i.dataset.pp), sel = idx.map(i => PROV_PDF[i][1]), todos = el.querySelector('#pdfTodos').checked || !sel.length;
-      el.remove(); generarPdf(todos ? productos : productos.filter(p => sel.some(pats => esDeProv(p, pats))), todos ? '' : idx.map(i => PROV_PDF[i][0]).join(' Y '));   // el archivo lleva el nombre del proveedor elegido
+      el.remove(); generarPdf(todos ? productos : productos.filter(p => sel.some(pats => esDeProv(p, pats))), todos ? '' : idx.map(i => PROV_PDF[i][0]).join(' Y '), modo);   // el archivo lleva el nombre del proveedor elegido
     });
     return;
   }
-  generarPdf(productos);
+  generarPdf(productos, '', modo);
 }
-async function generarPdf(lista, nombreProv = '') {
+async function generarPdf(lista, nombreProv = '', modo = '') {
   const l = lista.slice().sort((a, b) => norm(a.nombre).localeCompare(norm(b.nombre), 'es'));   // en orden alfabético; también salen los faltantes (precio 0, con la marca «faltante»)
   if (!l.length) return toast('No hay productos');
   const doc = new window.jspdf.jsPDF();
@@ -2159,7 +2168,8 @@ async function generarPdf(lista, nombreProv = '') {
     },
   });
   const f = new Date(), fecha = [f.getDate(), f.getMonth() + 1, f.getFullYear()].map((n, i) => String(n).padStart(i < 2 ? 2 : 4, '0')).join('.');   // nombre del archivo en mayúsculas, sin guiones: LISTA DE PRECIOS GAONA 24.10.2026
-  enviarPdfWhatsApp(doc.output('blob'), ('LISTA DE PRECIOS ' + (nombreProv ? nombreProv + ' ' : '') + fecha).toUpperCase() + '.pdf', hoy);
+  const nombreArch = ('LISTA DE PRECIOS ' + (nombreProv ? nombreProv + ' ' : '') + fecha).toUpperCase() + '.pdf';
+  if (modo === 'whatsapp') enviarPdfWhatsApp(doc.output('blob'), nombreArch, hoy); else doc.save(nombreArch);
 }
 function enviarPdfWhatsApp(blob, nombre, hoy) {   // el PDF ya está armado: un toque lo manda por WhatsApp (el celular abre «Compartir» con el archivo adjunto); en la computadora se descarga y se abre WhatsApp para adjuntarlo
   const texto = `Lista de precios actualizada (${hoy}) - Distribuidora Don Luis. Sujeta a cambios sin previo aviso.`, archivo = new File([blob], nombre, { type: 'application/pdf' });
@@ -2695,8 +2705,9 @@ document.addEventListener('click', async e => {
   }
   else if (d.act === 'agregarPromo') { eligiendoPromo = true; vElegirPromo(); }
   else if (d.act === 'pdf') exportarPdf();
+  else if (d.act === 'pdfwa') exportarPdf('whatsapp');
   else if (d.act === 'nuevoCliente') { clienteVolver = view === 'elegir' ? 'elegir' : 'clientes'; editC = {}; go('cliente'); }
-  else if (d.turno) { draft.turno = d.turno; if (!draft.id) ss('pd_turno', d.turno); $('#turnos').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.turno === d.turno)); }
+  else if (d.turno) { draft.turno = d.turno; if (!draft.id) ss('pd_turno', d.turno); actualizarBoton(); $('#turnos').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.turno === d.turno)); }
   else if (d.act === 'editarNota') { editNota = true; pintarNota(); }
   else if (d.act === 'cerrarNota') { editNota = false; pintarNota(); }
   else if (d.act === 'descartarBorrador') { descartarBorrador(); render(); }
